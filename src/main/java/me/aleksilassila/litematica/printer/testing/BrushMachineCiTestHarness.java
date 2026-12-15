@@ -446,7 +446,7 @@ public final class BrushMachineCiTestHarness {
                 double centerZ = (minZ + maxZ + 1) * 0.5;
                 double startX = centerX - 24.0;
                 double startZ = centerZ + 2.0;
-                double flightY = level.getMaxY() - 32.0;
+                double flightY = 192.0; // safely above this fixture on all supported 1.18+ test targets
                 double targetY = maxY + 5.0;
 
                 // Plan the whole route before moving: first cross the area at high
