@@ -249,6 +249,10 @@ public class Print extends Module {
         ensureWaterStageIndexScope();
         BlockState required = LitematicaUtils.getBlockState(pos);
 
+        // Do not let deliberately skipped targets keep the structural barrier
+        // closed forever. This includes the non-destructive fluid-only CI controls.
+        if (isExcludedFromConstructionStages(required)) return 7;
+
         if (required.getBlock() instanceof LiquidBlock) {
             var fluid = required.getFluidState();
             if (fluid.getType() == Fluids.WATER) {
@@ -285,6 +289,19 @@ public class Print extends Module {
 
         registerStructuralStageTarget(pos);
         return 0;
+    }
+
+    private boolean isExcludedFromConstructionStages(BlockState required) {
+        if (required.isAir()) return true;
+        if (Boolean.getBoolean("litematica.printer.fluidOnlyCiTest")
+                && (required.is(Blocks.LEVER) || required.is(Blocks.TNT))) {
+            return true;
+        }
+        if (!Configs.Print.PRINT_SKIP.getBooleanValue()) return false;
+        for (String pattern : Configs.Print.PRINT_SKIP_LIST.getStrings()) {
+            if (MatchUtils.matches(pattern, required)) return true;
+        }
+        return false;
     }
 
     private void registerStructuralStageTarget(BlockPos pos) {
