@@ -38,6 +38,7 @@ import net.minecraft.world.level.gamerules.GameRules;
 //#endif
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
@@ -454,7 +455,7 @@ public final class BrushMachineCiTestHarness {
             try {
                 for (int x = minX - 2; x <= maxX + 2; x++) {
                     for (int z = minZ - 2; z <= maxZ + 2; z++) {
-                        for (int y = minY; y <= maxY + 3; y++) {
+                        for (int y = minY; y <= maxY + 5; y++) {
                             level.setBlockAndUpdate(new BlockPos(x, y, z), Blocks.AIR.defaultBlockState());
                         }
                         level.setBlockAndUpdate(new BlockPos(x, minY - 1, z), Blocks.STONE.defaultBlockState());
@@ -475,50 +476,70 @@ public final class BrushMachineCiTestHarness {
                 double flightY = 192.0; // safely above this fixture on all supported 1.18+ test targets
                 double targetY = maxY + 2.5; // exactly match the original close-start test position
 
-                // Plan the whole route before moving: first cross the area at high
-                // altitude, then descend above the schematic. Every 0.5-block
-                // sample must be collision-free; no blocks are broken or replaced.
-                List<Vec3> route = new ArrayList<>();
-                var routeBox = player.getBoundingBox().move(
+                // Search the already-cleared apron for a collision-free descent column.
+                // A fixed column can cross naturally generated trees or terrain even
+                // when the final printer position itself is clear.
+                Vec3 routeStart = new Vec3(startX, flightY, startZ);
+                Vec3 routeTarget = new Vec3(centerX, targetY, startZ);
+                var startBox = player.getBoundingBox().move(
                         startX - player.getX(), flightY - player.getY(), startZ - player.getZ());
-                if (!level.noCollision(player, routeBox)) {
-                    throw new IllegalStateException("safe approach start is obstructed at "
-                            + startX + "," + flightY + "," + startZ);
+                if (!level.noCollision(player, startBox)) {
+                    throw new IllegalStateException("safe approach start is obstructed at " + routeStart);
                 }
 
-                double cursorX = startX;
-                while (cursorX < centerX - 1.0E-6) {
-                    double nextX = Math.min(cursorX + 0.5, centerX);
-                    var nextBox = routeBox.move(nextX - cursorX, 0.0, 0.0);
-                    if (!level.noCollision(player, nextBox)) {
-                        throw new IllegalStateException("safe horizontal route obstructed at x=" + nextX);
+                List<BlockPos> descentCandidates = new ArrayList<>();
+                for (int x = minX - 4; x <= maxX + 4; x++) {
+                    for (int z = minZ - 4; z <= maxZ + 4; z++) {
+                        descentCandidates.add(new BlockPos(x, 0, z));
                     }
-                    route.add(new Vec3(nextX, flightY, startZ));
-                    routeBox = nextBox;
-                    cursorX = nextX;
                 }
+                descentCandidates.sort(Comparator.comparingDouble(pos ->
+                        Math.abs(pos.getX() + 0.5 - centerX) + Math.abs(pos.getZ() + 0.5 - startZ)));
 
-                double cursorY = flightY;
-                while (cursorY > targetY + 1.0E-6) {
-                    double nextY = Math.max(cursorY - 0.5, targetY);
-                    var nextBox = routeBox.move(0.0, nextY - cursorY, 0.0);
-                    if (!level.noCollision(player, nextBox)) {
-                        throw new IllegalStateException("safe descent route obstructed at y=" + nextY);
+                List<Vec3> plannedRoute = null;
+                Vec3 chosenDescent = null;
+                int checkedColumns = 0;
+                for (BlockPos candidate : descentCandidates) {
+                    checkedColumns++;
+                    Vec3 highColumn = new Vec3(candidate.getX() + 0.5, flightY, candidate.getZ() + 0.5);
+                    Vec3 lowColumn = new Vec3(candidate.getX() + 0.5, targetY, candidate.getZ() + 0.5);
+                    List<Vec3> candidateRoute = new ArrayList<>();
+
+                    boolean safe = appendCollisionCheckedSegment(level, player, candidateRoute,
+                            routeStart, highColumn);
+                    if (safe) {
+                        safe = appendCollisionCheckedSegment(level, player, candidateRoute,
+                                highColumn, lowColumn);
                     }
-                    route.add(new Vec3(centerX, nextY, startZ));
-                    routeBox = nextBox;
-                    cursorY = nextY;
-                }
-                if (route.isEmpty()) throw new IllegalStateException("safe approach route is empty");
+                    if (safe) {
+                        safe = appendCollisionCheckedSegment(level, player, candidateRoute,
+                                lowColumn, routeTarget);
+                    }
 
-                safeApproachRoute = List.copyOf(route);
+                    if (safe) {
+                        plannedRoute = candidateRoute;
+                        chosenDescent = lowColumn;
+                        break;
+                    }
+                }
+
+                if (plannedRoute == null || plannedRoute.isEmpty()) {
+                    throw new IllegalStateException("no collision-free approach found in cleared apron; "
+                            + "checked_columns=" + checkedColumns
+                            + " apron=(" + (minX - 4) + ".." + (maxX + 4)
+                            + "," + (minZ - 4) + ".." + (maxZ + 4) + ")");
+                }
+
+                safeApproachRoute = List.copyOf(plannedRoute);
                 safeApproachIndex = 0;
                 approachComplete = false;
                 player.teleportTo(startX, flightY, startZ);
                 environmentPrepared = true;
                 System.out.println("[BRUSH_MACHINE_CI] SAFE_APPROACH_PLANNED"
-                        + " start=(" + startX + "," + flightY + "," + startZ + ")"
-                        + " target=(" + centerX + "," + targetY + "," + startZ + ")"
+                        + " start=" + routeStart
+                        + " descent=" + chosenDescent
+                        + " target=" + routeTarget
+                        + " checked_columns=" + checkedColumns
                         + " waypoints=" + safeApproachRoute.size()
                         + " step=0.5 collision_checked=true destructive_actions=0");
                 System.out.println("[BRUSH_MACHINE_CI] SERVER_WORLD_PREPARED"
@@ -573,6 +594,35 @@ public final class BrushMachineCiTestHarness {
                 + " scanBox=" + scanBounds
                 + " outsideScanBox=" + outsideScanBox
                 + " unreachable=" + unreachable);
+    }
+
+    private static boolean appendCollisionCheckedSegment(
+            ServerLevel level,
+            ServerPlayer player,
+            List<Vec3> output,
+            Vec3 start,
+            Vec3 end
+    ) {
+        double distance = start.distanceTo(end);
+        if (distance < 1.0E-7) return true;
+        int steps = Math.max(1, (int) Math.ceil(distance / 0.5));
+        AABB currentBox = player.getBoundingBox().move(
+                start.x - player.getX(), start.y - player.getY(), start.z - player.getZ());
+        Vec3 previous = start;
+        for (int i = 1; i <= steps; i++) {
+            double t = i / (double) steps;
+            Vec3 next = new Vec3(
+                    start.x + (end.x - start.x) * t,
+                    start.y + (end.y - start.y) * t,
+                    start.z + (end.z - start.z) * t);
+            AABB nextBox = currentBox.move(
+                    next.x - previous.x, next.y - previous.y, next.z - previous.z);
+            if (!level.noCollision(player, nextBox)) return false;
+            output.add(next);
+            currentBox = nextBox;
+            previous = next;
+        }
+        return true;
     }
 
     private static void advanceSafeApproach(Minecraft client, IntegratedServer server) {
