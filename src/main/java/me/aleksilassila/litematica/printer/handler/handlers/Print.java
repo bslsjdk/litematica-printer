@@ -34,6 +34,18 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 
 public class Print extends Module {
+    private static final boolean CI_DIAGNOSTICS = Boolean.getBoolean("litematica.printer.ciDiagnostics");
+    private long diagNoSchematic;
+    private long diagLavaGate;
+    private long diagAir;
+    private long diagSkip;
+    private long diagNoAction;
+    private long diagAllowed;
+    private long diagNoValidSide;
+    private long diagMissingItems;
+    private long diagRemoteWait;
+    private long diagLookWait;
+    private long diagActionCalls;
     public final static String NAME = "print";
 
     private final PlacementGuide guide;
@@ -94,7 +106,10 @@ public class Print extends Module {
     @Override
     public boolean canProcessPos(BlockPos blockPos) {
         WorldSchematic schematic = SchematicWorldHandler.getSchematicWorld();
-        if (schematic == null) return false;
+        if (schematic == null) {
+            if (CI_DIAGNOSTICS) diagNoSchematic++;
+            return false;
+        }
 
         BlockState required = schematic.getBlockState(blockPos);
         BlockState current = level.getBlockState(blockPos);
@@ -112,6 +127,7 @@ public class Print extends Module {
         if (required.getBlock() instanceof LiquidBlock
                 && required.getFluidState().getType() == Fluids.LAVA
                 && (SearchScheduler.INSTANCE.isBusy() || !areWaterStageTargetsReady())) {
+            if (CI_DIAGNOSTICS) diagLavaGate++;
             // The previous round may still have queued lava while a new scan is
             // discovering additional water targets. Wait for the complete scan.
             return false;
@@ -119,7 +135,10 @@ public class Print extends Module {
 
         // 如果原理图为空气且不破坏多余方块，则无法处理
         if (required.isAir()) {
-            if (!Configs.Print.BREAK_EXTRA_BLOCK.getBooleanValue()) return false;
+            if (!Configs.Print.BREAK_EXTRA_BLOCK.getBooleanValue()) {
+                if (CI_DIAGNOSTICS) diagAir++;
+                return false;
+            }
         }
 
         this.ctx = new SchematicBlockContext(client, level, schematic, blockPos, current, required);
@@ -143,12 +162,19 @@ public class Print extends Module {
                     }
                 }
             }
-            if (lastSkipResult) return false;
+            if (lastSkipResult) {
+                if (CI_DIAGNOSTICS) diagSkip++;
+                return false;
+            }
         }
 
         Action action = guide.getAction(ctx);
-        if (action == null) return false;
+        if (action == null) {
+            if (CI_DIAGNOSTICS) diagNoAction++;
+            return false;
+        }
         this.action = action;
+        if (CI_DIAGNOSTICS) diagAllowed++;
         return true;
     }
 
@@ -308,16 +334,19 @@ public class Print extends Module {
         Item[] reqItems = action.getRequiredItems(ctx.requiredState.getBlock());
         // 检查是否有待交换的物品
         if (RemoteContainerUtils.hasPendingExchange()) {
+            if (CI_DIAGNOSTICS) diagRemoteWait++;
             enterWaiting(blockPos);
             skipIteration.set(true);
             return;
         }
         Direction side = action.getValidSide(level, blockPos);
         if (side == null) {
+            if (CI_DIAGNOSTICS) diagNoValidSide++;
             addHighlight(blockPos, HighlightType.FAILED);
             return;
         }
         if (!InventoryUtils.switchToItems(player, reqItems)) {
+            if (CI_DIAGNOSTICS) diagMissingItems++;
             if (QuickShulkerUtils.isOpenHandler()) {
                 enterWaiting(blockPos);
                 skipIteration.set(true);
@@ -361,6 +390,10 @@ public class Print extends Module {
         ActionManager.INSTANCE.setLook(action.getPlayerLook());
         ActionManager.INSTANCE.setNeedWaitModifyLookFromAction(action.getNeedWaitModifyLook());
         boolean needWait = ActionManager.INSTANCE.sendQueue(player).needWaitModifyLook;
+        if (CI_DIAGNOSTICS) {
+            if (needWait) diagLookWait++;
+            else diagActionCalls++;
+        }
         if (needWait) {
             skipIteration.set(true);
         }
@@ -369,6 +402,24 @@ public class Print extends Module {
             addHighlight(blockPos, HighlightType.PLACE);
         else
             addHighlight(blockPos, HighlightType.ADJUST);
+    }
+
+    @Override
+    protected String getDiagnosticDetails() {
+        if (!CI_DIAGNOSTICS) return "";
+        return "print{allowed=" + diagAllowed
+                + ",noAction=" + diagNoAction
+                + ",lavaGate=" + diagLavaGate
+                + ",skip=" + diagSkip
+                + ",air=" + diagAir
+                + ",noSide=" + diagNoValidSide
+                + ",missingItems=" + diagMissingItems
+                + ",remoteWait=" + diagRemoteWait
+                + ",lookWait=" + diagLookWait
+                + ",actionCalls=" + diagActionCalls
+                + ",waterTargets=" + waterStageTargets.size()
+                + ",waterReady=" + waterStageReady
+                + "}";
     }
 
     @Override
