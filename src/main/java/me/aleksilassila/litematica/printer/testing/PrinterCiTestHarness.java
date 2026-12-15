@@ -170,7 +170,7 @@ public final class PrinterCiTestHarness {
                     settings,
                     options,
                     WorldPresets::createNormalWorldDimensions,
-                    client.screen
+                    null
             );
             System.out.println("[PRINTER_CI_TEST] LOCAL_WORLD_CREATE_REQUESTED");
         } catch (Throwable throwable) {
