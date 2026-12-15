@@ -795,6 +795,27 @@ public class PlacementGuide {
     private @Nullable Action buildActionErrorBlockState(SchematicBlockContext ctx, ClassHook requiredType, AtomicReference<Boolean> skip) {
         boolean printBreakWrongStateBlock = Configs.Print.BREAK_WRONG_STATE_BLOCK.getBooleanValue();
 
+        // A dry block that otherwise matches the schematic can be waterlogged
+        // directly with a water bucket. Handle this before block-specific state
+        // repair, because leaves and several other waterloggable blocks use DEFAULT.
+        boolean onlyWaterloggedDiff = ctx.requiredState.hasProperty(BlockStateProperties.WATERLOGGED)
+                && ctx.currentState.hasProperty(BlockStateProperties.WATERLOGGED)
+                && ctx.requiredState.getBlock() == ctx.currentState.getBlock()
+                && ctx.requiredState.getValue(BlockStateProperties.WATERLOGGED)
+                && !ctx.currentState.getValue(BlockStateProperties.WATERLOGGED)
+                && BlockUtils.statesEqualIgnoreProperties(
+                        ctx.requiredState, ctx.currentState, BlockStateProperties.WATERLOGGED);
+        if (onlyWaterloggedDiff) {
+            if (Configs.Print.PRINT_ICE_FOR_WATER.getBooleanValue()) {
+                // Keep the configured ice-based water generation path authoritative:
+                // remove the dry block first, then Print can create water and replace it.
+                BreakUtils.INSTANCE.add(ctx);
+                return null;
+            }
+            // ClickAction sends a normal (non-sneaking) use-on-block interaction.
+            return new ClickAction().setItem(Items.WATER_BUCKET);
+        }
+
         switch (requiredType) {
             case TALL_GRASS -> {
                 if (!isTallGrassOrFern(ctx.requiredState)) {
