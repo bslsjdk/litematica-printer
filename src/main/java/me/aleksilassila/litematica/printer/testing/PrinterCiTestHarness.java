@@ -49,7 +49,7 @@ import net.minecraft.world.level.gamerules.GameRules;
  * the state received back from the integrated server.
  */
 public final class PrinterCiTestHarness {
-    private static final String PROPERTY = "litematica.printer.ciTest";
+    private static final String PROPERTY = "litematica.printer.observerCiTest";
 
     //#if MC >= 260300
     private static final BlockPos PLACEMENT_ORIGIN = new BlockPos(0, 64, 0);
