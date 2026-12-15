@@ -178,9 +178,15 @@ public final class BrushMachineCiTestHarness {
             postActivationTicks++;
             maxExtendedPistonsAfterActivation = Math.max(
                     maxExtendedPistonsAfterActivation, countExtendedPistons(serverLevel));
-            if (postActivationTicks >= 20) {
+            if (postActivationTicks >= 40) {
                 int extendedPistonsAtFinish = countExtendedPistons(serverLevel);
                 int matchingAfterPower = inspect(serverLevel).matchedTotal;
+                if (maxExtendedPistonsAfterActivation == 0) {
+                    fail("lever powered but neither piston extended during the 40-tick activation window"
+                            + "; lever=" + actualLever
+                            + "; post_activation_matching=" + matchingAfterPower + "/" + targets.size());
+                    return;
+                }
                 terminal = true;
                 Configs.Core.WORK_SWITCH.setBooleanValue(false);
                 System.out.println("[BRUSH_MACHINE_CI] PASS_BRUSH_MACHINE"
