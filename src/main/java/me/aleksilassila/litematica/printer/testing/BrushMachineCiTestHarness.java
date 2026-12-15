@@ -447,7 +447,7 @@ public final class BrushMachineCiTestHarness {
                 double startX = centerX - 24.0;
                 double startZ = centerZ + 2.0;
                 double flightY = 192.0; // safely above this fixture on all supported 1.18+ test targets
-                double targetY = maxY + 5.0;
+                double targetY = maxY + 2.5; // exactly match the original close-start test position
 
                 // Plan the whole route before moving: first cross the area at high
                 // altitude, then descend above the schematic. Every 0.5-block
