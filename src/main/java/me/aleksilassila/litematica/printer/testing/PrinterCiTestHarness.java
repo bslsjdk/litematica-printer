@@ -30,6 +30,11 @@ import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
 
 import java.util.concurrent.atomic.AtomicBoolean;
+
+//#if MC < 260300
+//$ import net.minecraft.world.flag.FeatureFlags;
+//$ import net.minecraft.world.level.gamerules.GameRules;
+//#endif
 //#endif
 
 /**
@@ -158,9 +163,17 @@ public final class PrinterCiTestHarness {
             LevelSettings settings = new LevelSettings(
                     "Printer CI",
                     GameType.CREATIVE,
+                    //#if MC >= 260300
                     new LevelSettings.DifficultySettings(Difficulty.PEACEFUL, false, false),
                     true,
                     WorldDataConfiguration.DEFAULT
+                    //#else
+                    //$ false,
+                    //$ Difficulty.PEACEFUL,
+                    //$ true,
+                    //$ new GameRules(FeatureFlags.DEFAULT_FLAGS),
+                    //$ WorldDataConfiguration.DEFAULT
+                    //#endif
             );
             WorldOptions options = WorldOptions.defaultWithRandomSeed()
                     .withStructures(false)
