@@ -34,6 +34,7 @@ import net.minecraft.world.level.gamerules.GameRules;
 //#endif
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
 
@@ -67,6 +68,10 @@ public final class BrushMachineCiTestHarness {
     private static Map<String, Box> placementRegionBoxes;
     private static boolean environmentQueued;
     private static volatile boolean environmentPrepared;
+    private static volatile boolean approachQueued;
+    private static volatile boolean approachComplete;
+    private static List<Vec3> safeApproachRoute = List.of();
+    private static int safeApproachIndex;
     private static boolean started;
     private static boolean terminal;
     private static int syncTicks;
@@ -126,6 +131,13 @@ public final class BrushMachineCiTestHarness {
         }
 
         ServerLevel serverLevel = server.overworld();
+
+        // Do not start printing until the test player has followed the prevalidated,
+        // collision-free route from outside WORK_RANGE to the build area.
+        if (!approachComplete) {
+            advanceSafeApproach(client, server);
+            return;
+        }
 
         if (!started) {
             try {
@@ -432,8 +444,57 @@ public final class BrushMachineCiTestHarness {
 
                 double centerX = (minX + maxX + 1) * 0.5;
                 double centerZ = (minZ + maxZ + 1) * 0.5;
-                player.teleportTo(centerX, maxY + 2.5, centerZ + 2.0);
+                double startX = centerX - 24.0;
+                double startZ = centerZ + 2.0;
+                double flightY = level.getMaxBuildHeight() - 32.0;
+                double targetY = maxY + 5.0;
+
+                // Plan the whole route before moving: first cross the area at high
+                // altitude, then descend above the schematic. Every 0.5-block
+                // sample must be collision-free; no blocks are broken or replaced.
+                List<Vec3> route = new ArrayList<>();
+                var routeBox = player.getBoundingBox().move(
+                        startX - player.getX(), flightY - player.getY(), startZ - player.getZ());
+                if (!level.noCollision(player, routeBox)) {
+                    throw new IllegalStateException("safe approach start is obstructed at "
+                            + startX + "," + flightY + "," + startZ);
+                }
+
+                double cursorX = startX;
+                while (cursorX < centerX - 1.0E-6) {
+                    double nextX = Math.min(cursorX + 0.5, centerX);
+                    var nextBox = routeBox.move(nextX - cursorX, 0.0, 0.0);
+                    if (!level.noCollision(player, nextBox)) {
+                        throw new IllegalStateException("safe horizontal route obstructed at x=" + nextX);
+                    }
+                    route.add(new Vec3(nextX, flightY, startZ));
+                    routeBox = nextBox;
+                    cursorX = nextX;
+                }
+
+                double cursorY = flightY;
+                while (cursorY > targetY + 1.0E-6) {
+                    double nextY = Math.max(cursorY - 0.5, targetY);
+                    var nextBox = routeBox.move(0.0, nextY - cursorY, 0.0);
+                    if (!level.noCollision(player, nextBox)) {
+                        throw new IllegalStateException("safe descent route obstructed at y=" + nextY);
+                    }
+                    route.add(new Vec3(centerX, nextY, startZ));
+                    routeBox = nextBox;
+                    cursorY = nextY;
+                }
+                if (route.isEmpty()) throw new IllegalStateException("safe approach route is empty");
+
+                safeApproachRoute = List.copyOf(route);
+                safeApproachIndex = 0;
+                approachComplete = false;
+                player.teleportTo(startX, flightY, startZ);
                 environmentPrepared = true;
+                System.out.println("[BRUSH_MACHINE_CI] SAFE_APPROACH_PLANNED"
+                        + " start=(" + startX + "," + flightY + "," + startZ + ")"
+                        + " target=(" + centerX + "," + targetY + "," + startZ + ")"
+                        + " waypoints=" + safeApproachRoute.size()
+                        + " step=0.5 collision_checked=true destructive_actions=0");
                 System.out.println("[BRUSH_MACHINE_CI] SERVER_WORLD_PREPARED"
                         + " player=" + player.getUUID()
                         + " floorY=" + (minY - 1)
@@ -442,6 +503,46 @@ public final class BrushMachineCiTestHarness {
             } catch (Throwable throwable) {
                 fail("could not prepare server world: " + throwable);
                 throwable.printStackTrace();
+            }
+        });
+    }
+
+    private static void advanceSafeApproach(Minecraft client, IntegratedServer server) {
+        if (approachQueued || approachComplete || safeApproachIndex >= safeApproachRoute.size()) return;
+        approachQueued = true;
+        server.execute(() -> {
+            try {
+                ServerPlayer player = server.getPlayerList().getPlayer(client.player.getUUID());
+                if (player == null) {
+                    fail("player disappeared during safe approach");
+                    return;
+                }
+                Vec3 next = safeApproachRoute.get(safeApproachIndex);
+                var nextBox = player.getBoundingBox().move(
+                        next.x - player.getX(), next.y - player.getY(), next.z - player.getZ());
+                if (!server.overworld().noCollision(player, nextBox)) {
+                    fail("safe approach became obstructed at " + next);
+                    return;
+                }
+
+                player.teleportTo(next.x, next.y, next.z);
+                safeApproachIndex++;
+                if (safeApproachIndex >= safeApproachRoute.size()) {
+                    approachComplete = true;
+                    System.out.println("[BRUSH_MACHINE_CI] SAFE_APPROACH_COMPLETE"
+                            + " waypoints=" + safeApproachIndex
+                            + " final=(" + next.x + "," + next.y + "," + next.z + ")"
+                            + " destructive_actions=0");
+                } else if (safeApproachIndex % 40 == 0) {
+                    System.out.println("[BRUSH_MACHINE_CI] SAFE_APPROACH_PROGRESS"
+                            + " waypoint=" + safeApproachIndex + "/" + safeApproachRoute.size()
+                            + " pos=(" + next.x + "," + next.y + "," + next.z + ")");
+                }
+            } catch (Throwable throwable) {
+                fail("safe approach failed: " + throwable);
+                throwable.printStackTrace();
+            } finally {
+                approachQueued = false;
             }
         });
     }
