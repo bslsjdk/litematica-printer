@@ -140,6 +140,7 @@ public class Print extends Module {
     protected void executeIteration(BlockPos blockPos, AtomicReference<Boolean> skipIteration) {
         boolean placingIceForWater = false;
         if (Configs.Print.PRINT_ICE_FOR_WATER.getBooleanValue()
+                && !(ctx.requiredState.getBlock() instanceof LiquidBlock)
                 && BlockUtils.needsWater(ctx.requiredState)) {
             boolean isWaitingHere = watingForWaterPos != null && watingForWaterPos.equals(blockPos);
             boolean isIce = ctx.currentState.getBlock() instanceof IceBlock;
