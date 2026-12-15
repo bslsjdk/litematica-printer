@@ -112,7 +112,25 @@ public class ActionManager {
         if (gameModeExtension != null) {
             boolean localPrediction = !Configs.Placement.PRINT_USE_PACKET.getBooleanValue();
             BlockHitResult blockHitResult = new BlockHitResult(hitVec, side, target, false);
-            gameModeExtension.litematica_printer$useItemOn(localPrediction, InteractionHand.MAIN_HAND, blockHitResult);
+
+            // A rotation packet changes the server-side view but not LocalPlayer's
+            // camera fields. Vanilla BlockPlaceContext uses those fields for its
+            // local prediction, so align them only for the duration of prediction.
+            float previousYaw = player.getYRot();
+            float previousPitch = player.getXRot();
+            if (localPrediction && look != null) {
+                player.setYRot(look.yaw());
+                player.setXRot(look.pitch());
+            }
+            try {
+                gameModeExtension.litematica_printer$useItemOn(
+                        localPrediction, InteractionHand.MAIN_HAND, blockHitResult);
+            } finally {
+                if (localPrediction && look != null) {
+                    player.setYRot(previousYaw);
+                    player.setXRot(previousPitch);
+                }
+            }
         }
         if (useShift && !wasSneak) {
             setShift(player, false);
