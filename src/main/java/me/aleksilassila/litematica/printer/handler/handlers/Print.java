@@ -21,6 +21,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 //#if MC >= 260300
 //#endif
 import net.minecraft.world.level.material.Fluids;
@@ -208,11 +209,17 @@ public class Print extends Module {
 
             registerWaterStageTarget(pos);
             if (waterlogged) {
-                // The block itself belongs to structural phase 1 as a dry state,
-                // then to waterlogged phase 2 for direct bucket filling.
                 registerStructuralStageTarget(pos);
                 registerWaterloggedStageTarget(pos);
-                return 1;
+
+                // First visit: place the block dry after ordinary structure.
+                // Later visit: once that same block exists dry, move its bucket
+                // interaction to the absolute final phase, after all fluids.
+                BlockState current = level.getBlockState(pos);
+                boolean dryBlockPlaced = current.getBlock() == required.getBlock()
+                        && current.hasProperty(BlockStateProperties.WATERLOGGED)
+                        && !current.getValue(BlockStateProperties.WATERLOGGED);
+                return dryBlockPlaced ? 8 : 1;
             }
             // Aquatic blocks that require a water environment are placed after
             // source water has been installed.
