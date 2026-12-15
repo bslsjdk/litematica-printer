@@ -1,0 +1,95 @@
+name: MC 26.3 headless Fabric client smoke test
+
+on:
+  push:
+    branches:
+      - mc-26.3
+    paths:
+      - ".github/workflows/mc263-client-smoke.yml"
+      - "src/**"
+      - "versions/26.3/**"
+      - "build.gradle.kts"
+      - "build.unobfuscated.gradle.kts"
+      - "gradle.properties"
+      - "settings.gradle.kts"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: mc263-client-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  client:
+    name: Launch real Fabric 26.3 development client
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_USERNAME: ${{ github.repository_owner }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      LIBGL_ALWAYS_SOFTWARE: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Set up Java 25
+        uses: actions/setup-java@v5
+        with:
+          distribution: liberica
+          java-version: "25"
+          cache: gradle
+
+      - name: Install virtual display and software OpenGL
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libgl1-mesa-dri libglx-mesa0
+
+      - name: Launch Fabric client with the actual 26.3 mod set
+        shell: bash
+        run: |
+          set +e
+          timeout --signal=TERM --kill-after=20s 150s \
+            xvfb-run -a -s "-screen 0 1280x720x24" \
+            ./gradlew :26.3:runClient --no-daemon --stacktrace
+          status=$?
+          set -e
+
+          # A timeout is expected: the game should remain at its title screen
+          # until CI stops it. Any earlier exit is a launch failure.
+          if [ "$status" -ne 124 ]; then
+            echo "Client exited unexpectedly with status $status"
+            exit 1
+          fi
+
+      - name: Assert that Minecraft, Fabric, Litematica and Printer initialized
+        run: |
+          LOG="run/client/logs/latest.log"
+          if [ ! -f "$LOG" ]; then
+            find . -path '*/logs/latest.log' -print
+            echo "Minecraft client log was not created"
+            exit 1
+          fi
+          cat "$LOG"
+          grep -Eqi "Loading Minecraft 26\.3" "$LOG"
+          grep -Eqi "litematica-printer" "$LOG"
+          grep -Eqi "litematica" "$LOG"
+          grep -Eqi "malilib" "$LOG"
+          if grep -Eqi "Mixin apply failed|Could not execute entrypoint|Exception in thread|\bERROR\b" "$LOG"; then
+            echo "Client log contains a startup error"
+            exit 1
+          fi
+          echo "PASS: Fabric 26.3 client and required client mods remained running"
+
+      - name: Upload client logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: mc263-headless-client-logs
+          path: |
+            run/client/logs/
+            run/client/crash-reports/
+          if-no-files-found: warn
+          retention-days: 7
