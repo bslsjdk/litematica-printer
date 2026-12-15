@@ -10,7 +10,6 @@ import os
 import socket
 import struct
 import sys
-import time
 
 HOST = os.environ.get("RCON_HOST", "127.0.0.1")
 PORT = int(os.environ.get("RCON_PORT", "25575"))
@@ -35,7 +34,7 @@ def read_packet(sock: socket.socket) -> tuple[int, int, str]:
     payload = read_exact(sock, length)
     request_id, packet_type = struct.unpack("<ii", payload[:8])
     body = payload[8:]
-    if not body.endswith(b"\\x00"):
+    if not body.endswith(b"\x00"):
         raise ValueError("Malformed RCON response")
     return request_id, packet_type, body[:-1].decode("utf-8", errors="replace")
 
@@ -50,7 +49,7 @@ class Rcon:
             raise PermissionError("RCON authentication failed")
 
     def _send(self, request_id: int, packet_type: int, body: str) -> None:
-        data = body.encode("utf-8") + b"\\x00"
+        data = body.encode("utf-8") + b"\x00"
         payload = struct.pack("<ii", request_id, packet_type) + data
         self.sock.sendall(struct.pack("<i", len(payload)) + payload)
 
