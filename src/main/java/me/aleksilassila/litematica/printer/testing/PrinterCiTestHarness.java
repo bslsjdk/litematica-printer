@@ -7,11 +7,15 @@ import fi.dy.masa.litematica.schematic.LitematicaSchematic;
 import fi.dy.masa.litematica.schematic.container.LitematicaBlockStateContainer;
 import fi.dy.masa.litematica.schematic.placement.SchematicPlacement;
 import fi.dy.masa.litematica.util.FileType;
+import fi.dy.masa.malilib.util.LayerMode;
 import fi.dy.masa.malilib.util.data.tag.CompoundData;
 import fi.dy.masa.malilib.util.data.tag.ListData;
 import fi.dy.masa.malilib.util.data.tag.LongArrayData;
 import fi.dy.masa.malilib.util.data.tag.util.DataTypeUtils;
 import me.aleksilassila.litematica.printer.config.Configs;
+import me.aleksilassila.litematica.printer.utils.ConfigUtils;
+import me.aleksilassila.litematica.printer.utils.LitematicaUtils;
+import me.aleksilassila.litematica.printer.utils.PlayerUtils;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
@@ -117,6 +121,12 @@ public final class PrinterCiTestHarness {
                 }
 
                 SchematicHolder.getInstance().addSchematic(schematic, false);
+
+                // A deterministic test must not inherit a per-world Litematica
+                // render slice. Printer requires schematic membership and applies
+                // the active render range to every candidate.
+                DataManager.getRenderLayerRange().setLayerMode(LayerMode.ALL, false);
+
                 SchematicPlacement placement = SchematicPlacement.createFor(
                         schematic, PLACEMENT_ORIGIN, "Printer CI Observer", true, true);
                 DataManager.getSchematicPlacementManager().addSchematicPlacement(placement, false);
@@ -134,6 +144,17 @@ public final class PrinterCiTestHarness {
                 placementCreated = true;
                 System.out.println("[PRINTER_CI_TEST] PLACEMENT_READY target=" + TARGET
                         + " support=" + SUPPORT + " requiredFacing=UP");
+                System.out.println("[PRINTER_CI_TEST] SCOPE_DIAGNOSTIC"
+                        + " layerMode=" + DataManager.getRenderLayerRange().getLayerMode()
+                        + " placements=" + DataManager.getSchematicPlacementManager()
+                                .getAllSchematicsPlacements().size()
+                        + " schematicBlock=" + LitematicaUtils.isSchematicBlock(TARGET)
+                        + " renderRange=" + LitematicaUtils.isPositionWithinRange(TARGET)
+                        + " selectionRange=" + ConfigUtils.isPositionInSelectionRange(
+                                client.player, TARGET, Configs.Print.PRINT_SELECTION_TYPE, true)
+                        + " effectiveRange=" + ConfigUtils.getEffectiveRange()
+                        + " canInteract=" + PlayerUtils.canInteracted(TARGET)
+                        + " requiredState=" + LitematicaUtils.getBlockState(TARGET));
             } catch (Throwable throwable) {
                 fail("could not create/load the schematic placement: " + throwable);
                 throwable.printStackTrace();
