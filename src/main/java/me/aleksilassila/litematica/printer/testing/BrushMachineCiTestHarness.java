@@ -13,6 +13,8 @@ import fi.dy.masa.litematica.util.PositionUtils;
 import fi.dy.masa.malilib.util.LayerMode;
 import fi.dy.masa.litematica.world.SchematicWorldHandler;
 import me.aleksilassila.litematica.printer.config.Configs;
+import me.aleksilassila.litematica.printer.handler.ModuleManager;
+import me.aleksilassila.litematica.printer.printer.PrinterBox;
 import me.aleksilassila.litematica.printer.enums.RadiusShapeType;
 import me.aleksilassila.litematica.printer.utils.PlayerUtils;
 import me.aleksilassila.litematica.printer.mixin.printer.litematica.InventoryUtilsAccessor;
@@ -135,19 +137,12 @@ public final class BrushMachineCiTestHarness {
 
         ServerLevel serverLevel = server.overworld();
 
-        // Do not start printing until the test player has followed the prevalidated,
-        // collision-free route from outside WORK_RANGE to the build area.
-        if (!approachComplete) {
-            advanceSafeApproach(client, server);
-            return;
-        }
-
+        // Record the remote starting state, then enable the Printer before moving.
+        // This tests whether the live search box discovers newly reachable targets as
+        // the player approaches, instead of merely testing a stationary close position.
         if (!started) {
             try {
-                if (!reachabilityLogged) {
-                    logApproachReachability(client);
-                    reachabilityLogged = true;
-                }
+                logApproachReachability(client, "START");
                 configurePrinter(client);
             } catch (Throwable throwable) {
                 fail("could not configure creative pick-block slots: " + throwable);
@@ -156,11 +151,22 @@ public final class BrushMachineCiTestHarness {
             }
             started = true;
             System.out.println("[BRUSH_MACHINE_CI] FLUID_PRINT_STARTED"
+                    + " phase=active-safe-approach"
                     + " total_targets=" + targets.size()
                     + " build_targets=" + buildTargets.size()
                     + " excluded_tnt_and_lever=2"
                     + " bounds=(" + minX + "," + minY + "," + minZ + ")->("
                     + maxX + "," + maxY + "," + maxZ + ")");
+        }
+
+        if (!approachComplete) {
+            advanceSafeApproach(client, server);
+            return;
+        }
+
+        if (!reachabilityLogged) {
+            logApproachReachability(client, "COMPLETE");
+            reachabilityLogged = true;
         }
 
         Progress progress = inspect(serverLevel);
@@ -524,30 +530,45 @@ public final class BrushMachineCiTestHarness {
         });
     }
 
-    private static void logApproachReachability(Minecraft client) {
+    private static void logApproachReachability(Minecraft client, String stage) {
         if (client.player == null) {
-            System.out.println("[BRUSH_MACHINE_CI] APPROACH_REACHABILITY player_missing=true");
+            System.out.println("[BRUSH_MACHINE_CI] APPROACH_REACHABILITY stage=" + stage + " player_missing=true");
             return;
         }
         Vec3 eye = client.player.getEyePosition();
         int reachable = 0;
+        int reachableOutsideScanBox = 0;
         List<BlockPos> unreachable = new ArrayList<>();
+        List<BlockPos> outsideScanBox = new ArrayList<>();
         double range = Configs.Core.WORK_RANGE.getDoubleValue();
         RadiusShapeType shape = Configs.Core.ITERATOR_SHAPE.getOptionListValue() instanceof RadiusShapeType value
                 ? value : RadiusShapeType.SPHERE;
+        var printerBoxRef = ModuleManager.PRINT.getBox();
+        PrinterBox scanBox = printerBoxRef == null ? null : printerBoxRef.get();
         for (Target target : buildTargets) {
             if (PlayerUtils.canInteracted(target.pos(), eye, range, shape)) {
                 reachable++;
+                if (scanBox == null || !scanBox.contains(target.pos())) {
+                    reachableOutsideScanBox++;
+                    outsideScanBox.add(target.pos());
+                }
             } else {
                 unreachable.add(target.pos());
             }
         }
+        String scanBounds = scanBox == null ? "none"
+                : "(" + scanBox.minX + "," + scanBox.minY + "," + scanBox.minZ + ")->("
+                + scanBox.maxX + "," + scanBox.maxY + "," + scanBox.maxZ + ")";
         System.out.println("[BRUSH_MACHINE_CI] APPROACH_REACHABILITY"
+                + " stage=" + stage
                 + " player=(" + client.player.getX() + "," + client.player.getY() + "," + client.player.getZ() + ")"
                 + " eye=" + eye
                 + " workRange=" + range
                 + " shape=" + shape
                 + " reachable=" + reachable + "/" + buildTargets.size()
+                + " reachableOutsideScanBox=" + reachableOutsideScanBox
+                + " scanBox=" + scanBounds
+                + " outsideScanBox=" + outsideScanBox
                 + " unreachable=" + unreachable);
     }
 
@@ -616,6 +637,8 @@ public final class BrushMachineCiTestHarness {
         Configs.Print.PRINT_ICE_FOR_WATER.setBooleanValue(false);
         Configs.Print.PLACE_IN_AIR.setBooleanValue(false);
         Configs.Print.BREAK_EXTRA_BLOCK.setBooleanValue(false);
+        Configs.Print.BREAK_WRONG_BLOCK.setBooleanValue(false);
+        Configs.Print.BREAK_WRONG_STATE_BLOCK.setBooleanValue(false);
         Configs.Placement.PRINT_USE_PACKET.setBooleanValue(true);
         Configs.Placement.PLACE_INTERVAL.setIntegerValue(1);
         Configs.Placement.PLACE_BLOCKS_PER_TICK.setIntegerValue(1);
