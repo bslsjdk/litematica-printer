@@ -22,6 +22,7 @@ import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.LongAdder;
 import java.util.concurrent.PriorityBlockingQueue;
 
 // 全模块共用的异步搜索管线：主线程提交任务，工作线程扫描，主线程从队列消费
@@ -34,6 +35,7 @@ public final class SearchScheduler {
             Executors.newSingleThreadExecutor(daemon("Printer-Search-Scheduler"));
     private final Map<String, PositionQueue> queues = new ConcurrentHashMap<>();
     private final AtomicBoolean busy = new AtomicBoolean();
+    private final Map<String, ScanCounters> scanCounters = new ConcurrentHashMap<>();
 
     private ExecutorService workers;
     private int workerCount;
@@ -43,6 +45,41 @@ public final class SearchScheduler {
 
     public boolean isBusy() {
         return busy.get();
+    }
+
+    /** Snapshot of the most recent asynchronous scan round for one module. */
+    public ScanDiagnostics getDiagnostics(String moduleId) {
+        ScanCounters counters = scanCounters.get(moduleId);
+        PositionQueue queue = queues.get(moduleId);
+        return counters == null
+                ? new ScanDiagnostics(0, 0, 0, 0, 0, 0, queue == null ? 0 : queue.size(), busy.get())
+                : counters.snapshot(queue == null ? 0 : queue.size(), busy.get());
+    }
+
+    public record ScanDiagnostics(
+            long scanned,
+            long outOfRange,
+            long outsideWorkspace,
+            long alreadyCorrect,
+            long candidateErrors,
+            long candidatesFound,
+            int queued,
+            boolean busy
+    ) {
+    }
+
+    private static final class ScanCounters {
+        private final LongAdder scanned = new LongAdder();
+        private final LongAdder outOfRange = new LongAdder();
+        private final LongAdder outsideWorkspace = new LongAdder();
+        private final LongAdder alreadyCorrect = new LongAdder();
+        private final LongAdder candidateErrors = new LongAdder();
+        private final LongAdder candidatesFound = new LongAdder();
+
+        ScanDiagnostics snapshot(int queued, boolean busy) {
+            return new ScanDiagnostics(scanned.sum(), outOfRange.sum(), outsideWorkspace.sum(),
+                    alreadyCorrect.sum(), candidateErrors.sum(), candidatesFound.sum(), queued, busy);
+        }
     }
 
     @Nullable
@@ -68,6 +105,9 @@ public final class SearchScheduler {
             if (queue != null && !queue.isEmpty()) return false;
         }
         if (!busy.compareAndSet(false, true)) return false;
+
+        scanCounters.clear();
+        for (SearchSpec spec : specs) scanCounters.put(spec.moduleId(), new ScanCounters());
 
         List<Tile> tiles = new ArrayList<>();
         for (SearchSpec spec : specs) addTiles(spec, tiles);
@@ -137,6 +177,7 @@ public final class SearchScheduler {
 
     private static List<BlockPos> scan(Tile tile) {
         SearchSpec spec = tile.spec();
+        ScanCounters counters = INSTANCE.scanCounters.computeIfAbsent(spec.moduleId(), ignored -> new ScanCounters());
         ScanTarget target = spec.target();
         @Nullable Vec3 eyePos = spec.eyePos();
         RadiusShapeType shape = spec.shape();
@@ -144,7 +185,11 @@ public final class SearchScheduler {
 
         List<BlockPos> found = new ArrayList<>();
         for (BlockPos pos : tile.toBox()) {
-            if (eyePos != null && !PlayerUtils.canInteracted(pos, eyePos, range, shape)) continue;
+            counters.scanned.increment();
+            if (eyePos != null && !PlayerUtils.canInteracted(pos, eyePos, range, shape)) {
+                counters.outOfRange.increment();
+                continue;
+            }
 
             boolean inWorkspace;
             try {
@@ -153,15 +198,24 @@ public final class SearchScheduler {
                 // 工作区判定失败时必须按“不可做”处理，否则会在选区之外挖掘/填充
                 inWorkspace = false;
             }
-            if (!inWorkspace) continue;
+            if (!inWorkspace) {
+                counters.outsideWorkspace.increment();
+                continue;
+            }
 
             boolean candidate;
             try {
                 candidate = target.isCandidatePos(pos);
             } catch (Throwable throwable) {
+                counters.candidateErrors.increment();
                 candidate = false;
             }
-            if (candidate) found.add(pos.immutable());
+            if (candidate) {
+                counters.candidatesFound.increment();
+                found.add(pos.immutable());
+            } else {
+                counters.alreadyCorrect.increment();
+            }
         }
         return found;
     }
@@ -332,6 +386,10 @@ public final class SearchScheduler {
 
         boolean isEmpty() {
             return queue.isEmpty();
+        }
+
+        int size() {
+            return size.get();
         }
 
         void clear() {
