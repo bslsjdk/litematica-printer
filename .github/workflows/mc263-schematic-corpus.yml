@@ -153,7 +153,7 @@ jobs:
           done
 
           if [ "$CORPUS_PASS" -ne 1 ] || [ "$PRINTER_PASS" -ne 1 ]; then
-            echo "Timed out waiting for both corpus parsing and full brush machine build and activation"
+            echo "Timed out waiting for corpus parsing and stable 102-block fluid regression"
             echo "corpus_pass=$CORPUS_PASS printer_pass=$PRINTER_PASS"
             tail -n 400 client-console.log || true
             cat versions/26.3/run/logs/latest.log || true
@@ -188,7 +188,7 @@ jobs:
               f"lava source={fluids['lava_source']} flowing={fluids['lava_flowing']}"
           )
           PY
-          echo "PASS: all 18 modern Litematica files parsed and the real Printer built all 104 brush-machine blocks in a local integrated world and activated the lever after construction"
+          echo "PASS: all 18 modern Litematica files parsed and the real Printer built 102 non-control brush-machine blocks in an integrated world; lever and TNT controls were skipped; server water, lava and waterlogged states remained exact for 40 ticks"
 
       - name: Upload parser report and full client logs
         if: always()
