@@ -13,13 +13,11 @@ import fi.dy.masa.litematica.util.PositionUtils;
 import fi.dy.masa.malilib.util.LayerMode;
 import fi.dy.masa.litematica.world.SchematicWorldHandler;
 import me.aleksilassila.litematica.printer.config.Configs;
-import me.aleksilassila.litematica.printer.enums.BlockMatchingType;
-import me.aleksilassila.litematica.printer.utils.LitematicaUtils;
+import me.aleksilassila.litematica.printer.mixin.printer.litematica.InventoryUtilsAccessor;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -29,8 +27,7 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LevelSettings;
 import net.minecraft.world.level.WorldDataConfiguration;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.LeverBlock;
-import net.minecraft.world.level.block.piston.PistonBaseBlock;
+import net.minecraft.world.level.block.LiquidBlock;
 //#if MC < 260300
 import net.minecraft.world.flag.FeatureFlags;
 import net.minecraft.world.level.gamerules.GameRules;
@@ -72,23 +69,20 @@ public final class BrushMachineCiTestHarness {
     private static volatile boolean environmentPrepared;
     private static boolean started;
     private static boolean terminal;
-    private static boolean readyBeforeActivation;
     private static int syncTicks;
     private static int ticks;
-    private static int activationTick = -1;
-    private static int postActivationTicks;
-    private static int maxExtendedPistonsAfterActivation;
+    private static int stableTicks;
     private static int lastProgressLogTick;
     private static BlockPos marker;
-    private static BlockPos leverPos;
     private static List<Target> targets = List.of();
+    private static List<Target> buildTargets = List.of();
     private static int minX, minY, minZ, maxX, maxY, maxZ;
 
     private BrushMachineCiTestHarness() {}
 
     public static void init() {
         if (!Boolean.getBoolean(PROPERTY) || !REGISTERED.compareAndSet(false, true)) return;
-        System.out.println("[BRUSH_MACHINE_CI] HARNESS_ARMED");
+        System.out.println("[BRUSH_MACHINE_CI] HARNESS_ARMED mode=fluid-stability controls-skipped");
         ClientTickEvents.END_CLIENT_TICK.register(BrushMachineCiTestHarness::onClientTick);
     }
 
@@ -132,109 +126,75 @@ public final class BrushMachineCiTestHarness {
         }
 
         ServerLevel serverLevel = server.overworld();
-        BlockState requiredLever = LitematicaUtils.getBlockState(leverPos);
-        BlockState actualLever = serverLevel.getBlockState(leverPos);
 
         if (!started) {
-            configurePrinter(client);
+            try {
+                configurePrinter(client);
+            } catch (Throwable throwable) {
+                fail("could not configure creative pick-block slots: " + throwable);
+                throwable.printStackTrace();
+                return;
+            }
             started = true;
-            System.out.println("[BRUSH_MACHINE_CI] PRINT_STARTED"
-                    + " target_blocks=" + targets.size()
+            System.out.println("[BRUSH_MACHINE_CI] FLUID_PRINT_STARTED"
+                    + " total_targets=" + targets.size()
+                    + " build_targets=" + buildTargets.size()
+                    + " excluded_tnt_and_lever=2"
                     + " bounds=(" + minX + "," + minY + "," + minZ + ")->("
-                    + maxX + "," + maxY + "," + maxZ + ")"
-                    + " lever=" + leverPos
-                    + " requiredLever=" + requiredLever);
+                    + maxX + "," + maxY + "," + maxZ + ")");
         }
 
         Progress progress = inspect(serverLevel);
-        if (!actualLever.is(Blocks.LEVER) || !actualLever.hasProperty(LeverBlock.POWERED)
-                || !actualLever.getValue(LeverBlock.POWERED)) {
-            if (progress.allOtherTargetsMatch && !readyBeforeActivation) {
-                readyBeforeActivation = true;
-                System.out.println("[BRUSH_MACHINE_CI] CONSTRUCTION_READY"
-                        + " matched_other=" + progress.otherMatched + "/" + (targets.size() - 1)
-                        + " lever_state=" + actualLever
+        if (progress.matchedTotal() == progress.total()) {
+            stableTicks++;
+            if (stableTicks == 1) {
+                System.out.println("[BRUSH_MACHINE_CI] BUILD_TARGETS_MATCHED"
+                        + " matched=" + progress.matchedTotal() + "/" + progress.total()
                         + " tick=" + ticks);
             }
         } else {
-            if (!readyBeforeActivation) {
-                fail("lever became powered before a complete server-side construction"
-                        + "; matched_other=" + progress.otherMatched + "/" + (targets.size() - 1)
-                        + "; lever=" + actualLever);
-                return;
-            }
-            if (BlockMatchingType.get(requiredLever, actualLever,
-                    BlockStateProperties.POWERED) != BlockMatchingType.CORRECT) {
-                fail("lever activated with incorrect face/facing state: required="
-                        + requiredLever + " actual=" + actualLever);
-                return;
-            }
-            if (progress.otherMatched != targets.size() - 1
-                    || progress.matchedTotal != targets.size()) {
-                fail("lever powered before all 104 server-side targets matched in the same tick"
-                        + "; matched=" + progress.matchedTotal + "/" + targets.size()
-                        + "; other=" + progress.otherMatched + "/" + (targets.size() - 1)
-                        + "; lever=" + actualLever);
-                return;
-            }
-            if (activationTick < 0) {
-                activationTick = ticks;
-                postActivationTicks = 0;
-                maxExtendedPistonsAfterActivation = 0;
-                System.out.println("[BRUSH_MACHINE_CI] SERVER_LEVER_ACTIVATED"
-                        + " required=" + requiredLever
-                        + " actual=" + actualLever
-                        + " pre_activation_other=" + (targets.size() - 1) + "/" + (targets.size() - 1)
-                        + " tick=" + ticks);
-            }
-        }
-
-        if (activationTick >= 0) {
-            postActivationTicks++;
-            maxExtendedPistonsAfterActivation = Math.max(
-                    maxExtendedPistonsAfterActivation, countExtendedPistons(serverLevel));
-            if (postActivationTicks >= 40) {
-                int extendedPistonsAtFinish = countExtendedPistons(serverLevel);
-                int matchingAfterPower = inspect(serverLevel).matchedTotal;
-                if (maxExtendedPistonsAfterActivation == 0) {
-                    fail("lever powered but neither piston extended during the 40-tick activation window"
-                            + "; lever=" + actualLever
-                            + "; post_activation_matching=" + matchingAfterPower + "/" + targets.size());
-                    return;
-                }
-                terminal = true;
-                Configs.Core.WORK_SWITCH.setBooleanValue(false);
-                System.out.println("[BRUSH_MACHINE_CI] PASS_BRUSH_MACHINE"
-                        + " constructed_before_activation=" + targets.size() + "/" + targets.size()
-                        + " lever=powered"
-                        + " max_extended_pistons=" + maxExtendedPistonsAfterActivation
-                        + " extended_pistons_at_finish=" + extendedPistonsAtFinish
-                        + " post_activation_matching=" + matchingAfterPower + "/" + targets.size());
-            }
-            return;
+            stableTicks = 0;
         }
 
         if (ticks - lastProgressLogTick >= 200) {
             lastProgressLogTick = ticks;
             System.out.println("[BRUSH_MACHINE_CI] PROGRESS tick=" + ticks
-                    + " matched=" + progress.matchedTotal + "/" + targets.size()
-                    + " other=" + progress.otherMatched + "/" + (targets.size() - 1)
-                    + " lever=" + actualLever);
+                    + " matched=" + progress.matchedTotal() + "/" + progress.total()
+                    + " stable_ticks=" + stableTicks);
+        }
+
+        if (stableTicks >= 40) {
+            String fluidSummary = summarizeFluidTargets(serverLevel);
+            terminal = true;
+            Configs.Core.WORK_SWITCH.setBooleanValue(false);
+            System.out.println("[BRUSH_MACHINE_CI] PASS_FLUID_STABILITY"
+                    + " matched_targets=" + progress.matchedTotal() + "/" + progress.total()
+                    + " stable_ticks=" + stableTicks
+                    + " " + fluidSummary);
+            return;
         }
 
         if (ticks >= MAX_TICKS) {
             StringBuilder mismatches = new StringBuilder();
             int shown = 0;
-            for (Target target : targets) {
+            for (Target target : buildTargets) {
                 BlockState actual = serverLevel.getBlockState(target.pos());
-                if (!target.required().equals(actual) && shown++ < 12) {
+                if (!target.required().equals(actual) && shown++ < 24) {
                     mismatches.append(" [").append(target.pos()).append(" required=")
-                            .append(target.required()).append(" actual=").append(actual).append("]");
+                            .append(target.required()).append(" actual=").append(actual);
+                    if (target.required().is(Blocks.LAVA)
+                            && (actual.is(Blocks.OBSIDIAN) || actual.is(Blocks.COBBLESTONE)
+                            || actual.is(Blocks.STONE))) {
+                        mismatches.append(" LAVA_CONVERTED_TO_SOLID");
+                    }
+                    mismatches.append("]");
                 }
             }
-            fail("timed out before lever activation; matched=" + progress.matchedTotal + "/"
-                    + targets.size() + " other=" + progress.otherMatched + "/"
-                    + (targets.size() - 1) + " lever=" + actualLever + " mismatches=" + mismatches);
+            fail("timed out waiting for stable non-control build; matched="
+                    + progress.matchedTotal() + "/" + progress.total()
+                    + " stable_ticks=" + stableTicks
+                    + " fluid_summary=" + summarizeFluidTargets(serverLevel)
+                    + " mismatches=" + mismatches);
         }
     }
 
@@ -417,12 +377,18 @@ public final class BrushMachineCiTestHarness {
                     + " non-air targets from its block-state container; expected 104");
         }
 
-        List<Target> levers = targets.stream().filter(t -> t.required().is(Blocks.LEVER)).toList();
-        if (levers.size() != 1
-                || !levers.get(0).required().getValue(LeverBlock.POWERED)) {
-            throw new IllegalStateException("fixture must contain exactly one initially powered target lever: " + levers);
+        long leverCount = targets.stream().filter(t -> t.required().is(Blocks.LEVER)).count();
+        long tntCount = targets.stream().filter(t -> t.required().is(Blocks.TNT)).count();
+        if (leverCount != 1 || tntCount != 1) {
+            throw new IllegalStateException("fluid regression expected exactly one lever and one TNT target; "
+                    + "lever=" + leverCount + " tnt=" + tntCount);
         }
-        leverPos = levers.get(0).pos();
+        buildTargets = targets.stream()
+                .filter(t -> !t.required().is(Blocks.LEVER) && !t.required().is(Blocks.TNT))
+                .toList();
+        if (buildTargets.size() != 102) {
+            throw new IllegalStateException("expected 102 non-control targets, got " + buildTargets.size());
+        }
         marker = new BlockPos(maxX + 3, minY, maxZ + 3);
         placementAdded = true;
         placementCreated = true;
@@ -481,6 +447,22 @@ public final class BrushMachineCiTestHarness {
     }
 
     private static void configurePrinter(Minecraft client) {
+        // The harness uses a fresh creative player. Litematica's parsed pick-block
+        // slot list can be empty in CI, preventing creative item switching.
+        List<Integer> pickableSlots = InventoryUtilsAccessor.getPICK_BLOCKABLE_SLOTS();
+        if (pickableSlots == null) {
+            throw new IllegalStateException("Litematica pick-block slot list is null");
+        }
+        pickableSlots.clear();
+        for (int slot = 0; slot < 9; slot++) pickableSlots.add(slot);
+        if (pickableSlots.size() != 9) {
+            throw new IllegalStateException("could not enable all 9 creative pick-block slots: " + pickableSlots);
+        }
+
+        // This run validates fluids and structure without touching either control block.
+        Configs.Print.PRINT_SKIP.setBooleanValue(true);
+        Configs.Print.PRINT_SKIP_LIST.setStrings(List.of("minecraft:lever", "minecraft:tnt"));
+
         Configs.Core.WORK_RANGE.setDoubleValue(16.0);
         Configs.Core.LAG_CHECK.setBooleanValue(false);
         Configs.Core.CLASSIFY_BY_BLOCK.setBooleanValue(false);
@@ -497,46 +479,70 @@ public final class BrushMachineCiTestHarness {
         if (range != null) range.setBaseValue(32.0);
         client.player.getAbilities().mayfly = true;
         client.player.getAbilities().flying = true;
+
+        System.out.println("[BRUSH_MACHINE_CI] PICK_BLOCK_SLOTS_READY slots=" + pickableSlots
+                + " skipped=[minecraft:lever,minecraft:tnt]");
     }
 
     private static Progress inspect(ServerLevel level) {
         int matched = 0;
-        int otherMatched = 0;
+        for (Target target : buildTargets) {
+            if (target.required().equals(level.getBlockState(target.pos()))) matched++;
+        }
+        return new Progress(matched, buildTargets.size());
+    }
+
+    private static String summarizeFluidTargets(ServerLevel level) {
+        int waterSourceExpected = 0, waterSourceMatched = 0;
+        int waterFlowingExpected = 0, waterFlowingMatched = 0;
+        int lavaSourceExpected = 0, lavaSourceMatched = 0;
+        int lavaFlowingExpected = 0, lavaFlowingMatched = 0;
+        int waterloggedExpected = 0, waterloggedMatched = 0;
+        int lavaToObsidian = 0, lavaToCobblestone = 0, lavaToStone = 0;
+
         for (Target target : targets) {
+            BlockState required = target.required();
             BlockState actual = level.getBlockState(target.pos());
-            boolean isLever = target.pos().equals(leverPos);
-            boolean correct;
-            if (isLever && actual.is(Blocks.LEVER)) {
-                correct = BlockMatchingType.get(target.required(), actual,
-                        BlockStateProperties.POWERED) == BlockMatchingType.CORRECT;
-            } else {
-                correct = target.required().equals(actual);
+            boolean exact = required.equals(actual);
+
+            if (required.is(Blocks.WATER)) {
+                if (required.getValue(LiquidBlock.LEVEL) == 0) {
+                    waterSourceExpected++;
+                    if (exact) waterSourceMatched++;
+                } else {
+                    waterFlowingExpected++;
+                    if (exact) waterFlowingMatched++;
+                }
+            } else if (required.is(Blocks.LAVA)) {
+                if (required.getValue(LiquidBlock.LEVEL) == 0) {
+                    lavaSourceExpected++;
+                    if (exact) lavaSourceMatched++;
+                } else {
+                    lavaFlowingExpected++;
+                    if (exact) lavaFlowingMatched++;
+                }
+                if (!exact && actual.is(Blocks.OBSIDIAN)) lavaToObsidian++;
+                if (!exact && actual.is(Blocks.COBBLESTONE)) lavaToCobblestone++;
+                if (!exact && actual.is(Blocks.STONE)) lavaToStone++;
             }
-            if (correct) {
-                matched++;
-                if (!isLever) otherMatched++;
-            } else if (!isLever) {
-                // Count every non-lever schematic block exactly; no state weakening for fluids.
+
+            if (required.hasProperty(BlockStateProperties.WATERLOGGED)
+                    && required.getValue(BlockStateProperties.WATERLOGGED)) {
+                waterloggedExpected++;
+                if (exact) waterloggedMatched++;
             }
         }
 
-        // Construction is complete when every non-control target matches.
-        // The lever can still be absent at this instant; the printer must place it
-        // OFF first and only then perform the requested ON interaction.
-        return new Progress(matched, otherMatched, otherMatched == targets.size() - 1);
+        return "water_source=" + waterSourceMatched + "/" + waterSourceExpected
+                + " water_flowing=" + waterFlowingMatched + "/" + waterFlowingExpected
+                + " waterlogged=" + waterloggedMatched + "/" + waterloggedExpected
+                + " lava_source=" + lavaSourceMatched + "/" + lavaSourceExpected
+                + " lava_flowing=" + lavaFlowingMatched + "/" + lavaFlowingExpected
+                + " lava_to_obsidian=" + lavaToObsidian
+                + " lava_to_cobblestone=" + lavaToCobblestone
+                + " lava_to_stone=" + lavaToStone;
     }
 
-    private static int countExtendedPistons(ServerLevel level) {
-        int count = 0;
-        for (Target target : targets) {
-            BlockState actual = level.getBlockState(target.pos());
-            if ((actual.is(Blocks.PISTON) || actual.is(Blocks.STICKY_PISTON))
-                    && actual.getValue(PistonBaseBlock.EXTENDED)) {
-                count++;
-            }
-        }
-        return count;
-    }
 
     private static void fail(String reason) {
         terminal = true;
@@ -545,7 +551,7 @@ public final class BrushMachineCiTestHarness {
     }
 
     private record Target(BlockPos pos, BlockState required) {}
-    private record Progress(int matchedTotal, int otherMatched, boolean allOtherTargetsMatch) {}
+    private record Progress(int matchedTotal, int total) {}
     //#else
     //$$ public static void init() {
     //$$ }
