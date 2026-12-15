@@ -26,7 +26,7 @@ concurrency:
 
 jobs:
   e2e:
-    name: Parse 18 modern .litematic files and place an Observer with the real Printer
+    name: Parse 18 modern .litematic files and build the complete brush machine with the real Printer
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
@@ -111,7 +111,7 @@ jobs:
           setsid xvfb-run -a -s "-screen 0 1280x720x24 +extension GLX +render -noreset" \
             env SDL_VIDEO_FORCE_EGL=1 LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
             VK_ICD_FILENAMES="$LVP_ICD" VK_DRIVER_FILES="$LVP_ICD" \
-            ./gradlew -PschematicCorpusTest=true -PprinterCiTest=true :26.3:runClient --no-daemon --stacktrace \
+            ./gradlew -PschematicCorpusTest=true -PprinterBrushMachineCiTest=true :26.3:runClient --no-daemon --stacktrace \
             > client-console.log 2>&1 &
           CLIENT_PID=$!
 
@@ -127,12 +127,12 @@ jobs:
             if grep -Fq "[SCHEMATIC_CORPUS] PASS total=18 parsed=18 failed=0 user_fluid_fixture=passed" client-console.log versions/26.3/run/logs/latest.log 2>/dev/null; then
               CORPUS_PASS=1
             fi
-            if grep -Fq "[PRINTER_CI_TEST] PASS_OBSERVER serverFacing=up clientFacing=up" client-console.log versions/26.3/run/logs/latest.log 2>/dev/null; then
+            if grep -Fq "[BRUSH_MACHINE_CI] PASS_BRUSH_MACHINE" client-console.log versions/26.3/run/logs/latest.log 2>/dev/null; then
               PRINTER_PASS=1
             fi
 
             if grep -Fq "[SCHEMATIC_CORPUS] FAIL_SUMMARY" client-console.log versions/26.3/run/logs/latest.log 2>/dev/null \
-              || grep -Fq "[PRINTER_CI_TEST] FAIL " client-console.log versions/26.3/run/logs/latest.log 2>/dev/null; then
+              || grep -Fq "[BRUSH_MACHINE_CI] FAIL " client-console.log versions/26.3/run/logs/latest.log 2>/dev/null; then
               echo "A real-client test harness reported a failure"
               cat versions/26.3/run/schematic-corpus-report.json || true
               tail -n 400 client-console.log || true
@@ -153,7 +153,7 @@ jobs:
           done
 
           if [ "$CORPUS_PASS" -ne 1 ] || [ "$PRINTER_PASS" -ne 1 ]; then
-            echo "Timed out waiting for both corpus parsing and real Printer placement"
+            echo "Timed out waiting for both corpus parsing and full brush machine build and activation"
             echo "corpus_pass=$CORPUS_PASS printer_pass=$PRINTER_PASS"
             tail -n 400 client-console.log || true
             cat versions/26.3/run/logs/latest.log || true
@@ -188,7 +188,7 @@ jobs:
               f"lava source={fluids['lava_source']} flowing={fluids['lava_flowing']}"
           )
           PY
-          echo "PASS: all 18 modern Litematica files parsed and the real Printer placed an upward-facing Observer in a local integrated world"
+          echo "PASS: all 18 modern Litematica files parsed and the real Printer built all 104 brush-machine blocks in a local integrated world and activated the lever after construction"
 
       - name: Upload parser report and full client logs
         if: always()
