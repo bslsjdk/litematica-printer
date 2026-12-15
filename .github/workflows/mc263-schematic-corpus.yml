@@ -8,6 +8,8 @@ on:
       - ".github/workflows/mc263-schematic-corpus.yml"
       - "tests/mc263_schematic_corpus.json"
       - "tests/download_mc263_schematic_corpus.py"
+      - "tests/prepare_mc263_user_fluid_fixture.py"
+      - "tests/fixtures/user-brush-machine.litematic.b64"
       - "src/**"
       - "build.unobfuscated.gradle.kts"
       - "build.gradle.kts"
@@ -47,6 +49,11 @@ jobs:
           python3 -m py_compile tests/download_mc263_schematic_corpus.py
           python3 tests/download_mc263_schematic_corpus.py
 
+      - name: Prepare and structurally verify the uploaded fluid regression fixture
+        run: |
+          python3 -m py_compile tests/prepare_mc263_user_fluid_fixture.py
+          python3 tests/prepare_mc263_user_fluid_fixture.py
+
       - name: Assert the corpus contains only 18 modern Litematica files
         run: |
           python3 - <<'PY'
@@ -60,6 +67,20 @@ jobs:
           assert report["manifest_asset_count"] == 18, report
           assert report["downloaded_count"] == 18, report
           assert report["failed_count"] == 0, report["failed"]
+          fixture_report = json.loads(Path("build/reports/mc263-user-fluid-fixture.json").read_text())
+          assert fixture_report["sha256"] == "5c55a209cb78724ba600875a0edf2561f11cba9de025a0e0fff0919320df78bb", fixture_report
+          assert fixture_report["features"] == {
+              "water_blocks": 3,
+              "water_source": 1,
+              "water_flowing": 2,
+              "waterlogged_blocks": 20,
+              "lava_blocks": 9,
+              "lava_source": 1,
+              "lava_flowing": 8,
+              "observer_blocks": 6,
+              "trapdoors": 1,
+              "leaves": 19,
+          }, fixture_report
           for item in report["downloaded"]:
               features = item["features"]
               assert features["water_blocks"] == features["water_source"] + features["water_flowing"]
@@ -103,7 +124,7 @@ jobs:
           CORPUS_PASS=0
           PRINTER_PASS=0
           for i in $(seq 1 900); do
-            if grep -Fq "[SCHEMATIC_CORPUS] PASS total=18 parsed=18 failed=0" client-console.log versions/26.3/run/logs/latest.log 2>/dev/null; then
+            if grep -Fq "[SCHEMATIC_CORPUS] PASS total=18 parsed=18 failed=0 user_fluid_fixture=passed" client-console.log versions/26.3/run/logs/latest.log 2>/dev/null; then
               CORPUS_PASS=1
             fi
             if grep -Fq "[PRINTER_CI_TEST] PASS_OBSERVER facing=up" client-console.log versions/26.3/run/logs/latest.log 2>/dev/null; then
@@ -167,6 +188,7 @@ jobs:
           path: |
             client-console.log
             build/reports/mc263-schematic-corpus.json
+            build/reports/mc263-user-fluid-fixture.json
             versions/26.3/run/logs/
             versions/26.3/run/crash-reports/
             versions/26.3/run/schematic-corpus-report.json
