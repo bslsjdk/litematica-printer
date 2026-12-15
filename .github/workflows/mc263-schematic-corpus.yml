@@ -169,7 +169,17 @@ jobs:
           assert report["found"] == 18, report
           assert report["passed"] == 18, report
           assert report["failed"] == 0, report
+          fixture = report["user_fluid_fixture"]
+          assert fixture["size"] == [7, 8, 7], fixture
+          assert fixture["non_air_blocks"] == 104, fixture
+          assert fixture["water_source"] == 1, fixture
+          assert fixture["water_flowing"] == 2, fixture
+          assert fixture["waterlogged_blocks"] == 20, fixture
+          assert fixture["lava_source"] == 1, fixture
+          assert fixture["lava_flowing"] == 8, fixture
+          assert fixture["observers"] == 6, fixture
           fluids = report["fluid_totals"]
+          print("User fixture:", json.dumps(fixture, ensure_ascii=False))
           print(json.dumps(report, indent=2, ensure_ascii=False))
           print(
               "Fluid totals: "
