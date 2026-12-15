@@ -266,6 +266,14 @@ public final class PrinterCiTestHarness {
                         );
                     }
                 }
+                // Normal world generation may leave stone at the target. The printer
+                // intentionally does not break arbitrary wrong blocks by default, so
+                // make the placement cell deterministic before testing the real workflow.
+                serverLevel.setBlockAndUpdate(TARGET, Blocks.AIR.defaultBlockState());
+                if (!serverLevel.getBlockState(TARGET).isAir()) {
+                    throw new IllegalStateException("could not clear Observer target: "
+                            + serverLevel.getBlockState(TARGET));
+                }
                 serverLevel.setBlockAndUpdate(SUPPORT, Blocks.STONE.defaultBlockState());
                 serverLevel.setBlockAndUpdate(READY_MARKER, Blocks.GOLD_BLOCK.defaultBlockState());
                 serverPlayer.teleportTo(0.5, 63.0, 0.5);
