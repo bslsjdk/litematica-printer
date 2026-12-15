@@ -10,6 +10,7 @@ import me.aleksilassila.litematica.printer.enums.BlockMatchingType;
 import me.aleksilassila.litematica.printer.enums.HighlightType;
 import me.aleksilassila.litematica.printer.handler.Module;
 import me.aleksilassila.litematica.printer.interfaces.Implementation;
+import me.aleksilassila.litematica.printer.search.SearchScheduler;
 import me.aleksilassila.litematica.printer.printer.*;
 import me.aleksilassila.litematica.printer.printer.action.Action;
 import me.aleksilassila.litematica.printer.printer.ActionManager;
@@ -99,7 +100,9 @@ public class Print extends Module {
         // has reached its exact schematic state in the live world.
         if (required.getBlock() instanceof LiquidBlock
                 && required.getFluidState().getType() == Fluids.LAVA
-                && !areWaterStageTargetsReady()) {
+                && (SearchScheduler.INSTANCE.isBusy() || !areWaterStageTargetsReady())) {
+            // The previous round may still have queued lava while a new scan is
+            // discovering additional water targets. Wait for the complete scan.
             return false;
         }
 
