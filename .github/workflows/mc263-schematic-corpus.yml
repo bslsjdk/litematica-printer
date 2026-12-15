@@ -154,13 +154,20 @@ jobs:
               : > client-console.log
             done
           }
-          export -f run_gradle_with_retries
+          # Do not rely on Bash's exported-function environment format: the
+          # xvfb-run child may sanitize it. Materialize the function into a script.
+          {
+            printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail'
+            declare -f run_gradle_with_retries
+            printf '\n%s\n' 'run_gradle_with_retries'
+          } > run-gradle-with-retries.sh
+          chmod +x run-gradle-with-retries.sh
 
           : > client-console.log
           setsid xvfb-run -a -s "-screen 0 1280x720x24 +extension GLX +render -noreset" \
             env SDL_VIDEO_FORCE_EGL=1 LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
             VK_ICD_FILENAMES="$LVP_ICD" VK_DRIVER_FILES="$LVP_ICD" \
-            bash -c 'run_gradle_with_retries' &
+            bash ./run-gradle-with-retries.sh &
           CLIENT_PID=$!
 
           cleanup() {
