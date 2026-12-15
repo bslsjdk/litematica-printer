@@ -127,7 +127,7 @@ jobs:
             if grep -Fq "[SCHEMATIC_CORPUS] PASS total=18 parsed=18 failed=0 user_fluid_fixture=passed" client-console.log versions/26.3/run/logs/latest.log 2>/dev/null; then
               CORPUS_PASS=1
             fi
-            if grep -Fq "[PRINTER_CI_TEST] PASS_OBSERVER facing=up" client-console.log versions/26.3/run/logs/latest.log 2>/dev/null; then
+            if grep -Fq "[PRINTER_CI_TEST] PASS_OBSERVER serverFacing=up clientFacing=up" client-console.log versions/26.3/run/logs/latest.log 2>/dev/null; then
               PRINTER_PASS=1
             fi
 
