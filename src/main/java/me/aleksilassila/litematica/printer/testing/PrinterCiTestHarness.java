@@ -228,8 +228,17 @@ public final class PrinterCiTestHarness {
         }
 
         if (ticks >= MAX_TICKS) {
+            ServerPlayer testPlayer = server.getPlayerList().getPlayer(client.player.getUUID());
+            String serverPlayerState = testPlayer == null ? "missing"
+                    : "pos=(" + testPlayer.getX() + "," + testPlayer.getY() + "," + testPlayer.getZ() + ")"
+                    + " look=(yaw=" + testPlayer.getYRot() + ",pitch=" + testPlayer.getXRot() + ")"
+                    + " hand=" + testPlayer.getMainHandItem();
+            String clientPlayerState = "pos=(" + client.player.getX() + "," + client.player.getY() + "," + client.player.getZ() + ")"
+                    + " look=(yaw=" + client.player.getYRot() + ",pitch=" + client.player.getXRot() + ")"
+                    + " hand=" + client.player.getMainHandItem();
             fail("timed out waiting for integrated-server Observer placement; serverActual="
-                    + serverActual + " clientActual=" + clientActual);
+                    + serverActual + " clientActual=" + clientActual
+                    + " serverPlayer={" + serverPlayerState + "} clientPlayer={" + clientPlayerState + "}");
         }
     }
 
@@ -288,6 +297,18 @@ public final class PrinterCiTestHarness {
                                 new BlockPos(x, 62, z),
                                 Blocks.STONE.defaultBlockState()
                         );
+                    }
+                }
+                // Keep the complete player body and the vertical placement ray clear.
+                // Only the floor and the support block should be solid around the target.
+                for (int x = -1; x <= 1; x++) {
+                    for (int y = 63; y <= 65; y++) {
+                        for (int z = -1; z <= 1; z++) {
+                            serverLevel.setBlockAndUpdate(
+                                    new BlockPos(x, y, z),
+                                    Blocks.AIR.defaultBlockState()
+                            );
+                        }
                     }
                 }
                 // Normal world generation may leave stone at the target. The printer
