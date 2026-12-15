@@ -109,11 +109,38 @@ jobs:
           LVP_ICD="$(find /usr/share/vulkan/icd.d -maxdepth 1 -name 'lvp_icd*.json' -print -quit)"
           test -n "$LVP_ICD"
 
+          # Maven Central can temporarily rate-limit concurrent CI jobs (HTTP 429).
+          # Retry only that transient dependency-resolution failure; real compile,
+          # launch, and in-game test failures must still fail immediately.
+          run_gradle_with_retries() {
+            local attempt status
+            for attempt in 1 2 3 4; do
+              echo "[CI] Gradle launch attempt ${attempt}/4" >> client-console.log
+              if ./gradlew -PschematicCorpusTest=true -PprinterFluidOnlyCiTest=true :26.3:runClient --no-daemon --stacktrace >> client-console.log 2>&1; then
+                return 0
+              else
+                status=$?
+              fi
+
+              if ! grep -Eiq 'status code 429|HTTP 429|Too Many Requests' client-console.log; then
+                return "$status"
+              fi
+              if [ "$attempt" -eq 4 ]; then
+                return "$status"
+              fi
+
+              echo "[CI] Maven HTTP 429; retrying after backoff (attempt=${attempt}/4)" >> client-console.log
+              sleep $((20 * attempt))
+              : > client-console.log
+            done
+          }
+          export -f run_gradle_with_retries
+
+          : > client-console.log
           setsid xvfb-run -a -s "-screen 0 1280x720x24 +extension GLX +render -noreset" \
             env SDL_VIDEO_FORCE_EGL=1 LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
             VK_ICD_FILENAMES="$LVP_ICD" VK_DRIVER_FILES="$LVP_ICD" \
-            ./gradlew -PschematicCorpusTest=true -PprinterFluidOnlyCiTest=true :26.3:runClient --no-daemon --stacktrace \
-            > client-console.log 2>&1 &
+            bash -c 'run_gradle_with_retries' &
           CLIENT_PID=$!
 
           cleanup() {
