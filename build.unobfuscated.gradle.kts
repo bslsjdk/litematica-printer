@@ -79,7 +79,11 @@ dependencies {
 loom {
     val commonVmArgs = listOf("-Dmixin.debug.export=true", "-Dmixin.debug.verbose=true", "-Dmixin.env.remapRefMap=true")
     val printerCiTest = project.name == "26.3" && providers.gradleProperty("printerCiTest").orNull == "true"
-    val ciVmArgs = if (printerCiTest) listOf("-Dlitematica.printer.ciTest=true") else emptyList()
+    val schematicCorpusTest = project.name == "26.3" && providers.gradleProperty("schematicCorpusTest").orNull == "true"
+    val ciVmArgs = buildList {
+        if (printerCiTest) add("-Dlitematica.printer.ciTest=true")
+        if (schematicCorpusTest) add("-Dlitematica.printer.corpusTest=true")
+    }
     val programArgs = listOf("--width", "1280", "--height", "720", "--username", "PrinterTest") +
             if (printerCiTest) listOf("--quickPlayMultiplayer", "127.0.0.1:25565") else emptyList()
     runs {
