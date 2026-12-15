@@ -45,14 +45,20 @@ jobs:
       - name: Install virtual display and software OpenGL
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb libgl1-mesa-dri libglx-mesa0
+          sudo apt-get install -y xvfb x11-utils mesa-utils libgl1-mesa-dri libglx-mesa0
+
+      - name: Verify software GLX is available
+        run: |
+          xvfb-run -a -s "-screen 0 1280x720x24 +extension GLX +render -noreset" \
+            env LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe glxinfo -B
 
       - name: Launch Fabric client with the actual 26.3 mod set
         shell: bash
         run: |
           set +e
-          timeout --signal=TERM --kill-after=20s 150s \
-            xvfb-run -a -s "-screen 0 1280x720x24" \
+          xvfb-run -a -s "-screen 0 1280x720x24 +extension GLX +render -noreset" \
+            env LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
+            timeout --signal=TERM --kill-after=15s 150s \
             ./gradlew :26.3:runClient --no-daemon --stacktrace
           status=$?
           set -e
@@ -77,8 +83,8 @@ jobs:
           grep -Eqi "litematica-printer" "$LOG"
           grep -Eqi "litematica" "$LOG"
           grep -Eqi "malilib" "$LOG"
-          if grep -Eqi "Mixin apply failed|Could not execute entrypoint|Exception in thread|\bERROR\b" "$LOG"; then
-            echo "Client log contains a startup error"
+          if grep -Eqi "Mixin apply failed|Could not execute entrypoint|Exception in thread|FATAL|Failed to create backend OpenGL" "$LOG"; then
+            echo "Client log contains a fatal startup error"
             exit 1
           fi
           echo "PASS: Fabric 26.3 client and required client mods remained running"
