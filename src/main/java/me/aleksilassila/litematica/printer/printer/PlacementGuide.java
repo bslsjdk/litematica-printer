@@ -350,9 +350,13 @@ public class PlacementGuide {
 
                 // 另一只箱子已经放置：对着那只箱子的侧面，潜行放置
                 if (ctx.level.getBlockState(ctx.blockPos.relative(chestFacing)).getBlock() instanceof ChestBlock) {
+                    // The neighbor direction selects the interaction face; it does
+                    // not determine the chest's facing. Keep looking opposite the
+                    // required chest facing so the two halves merge with matching
+                    // orientation instead of becoming two single chests.
                     return new Action()
                             .setSides(chestFacing)
-                            .setLookDirection(chestFacing)
+                            .setLookDirection(facing)
                             .setShift(true);
                 }
 
