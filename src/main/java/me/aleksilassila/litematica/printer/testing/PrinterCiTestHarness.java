@@ -164,9 +164,9 @@ public final class PrinterCiTestHarness {
                     "Printer CI",
                     GameType.CREATIVE,
                     //#if MC >= 260300
-//$ new LevelSettings.DifficultySettings(Difficulty.PEACEFUL, false, false),
-//$ true,
-//$ WorldDataConfiguration.DEFAULT
+//$$ new LevelSettings.DifficultySettings(Difficulty.PEACEFUL, false, false),
+//$$ true,
+//$$ WorldDataConfiguration.DEFAULT
                     //#else
                     false,
                     Difficulty.PEACEFUL,
