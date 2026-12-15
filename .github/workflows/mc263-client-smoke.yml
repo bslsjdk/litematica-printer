@@ -108,7 +108,8 @@ jobs:
         with:
           name: mc263-headless-client-logs
           path: |
-            run/client/logs/
-            run/client/crash-reports/
+            client-console.log
+            versions/26.3/run/logs/
+            versions/26.3/run/crash-reports/
           if-no-files-found: warn
           retention-days: 7
