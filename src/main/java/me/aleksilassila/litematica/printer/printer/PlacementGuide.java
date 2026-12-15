@@ -437,10 +437,10 @@ public class PlacementGuide {
                     BlockMatchingType outputState = BlockMatchingType.get(output);
 
                     if (inputState == BlockMatchingType.CORRECT && outputState == BlockMatchingType.CORRECT) {
-                        if (BlockUtils.checkObserverChain(input)) {
-                            return new Action().setLookDirection(facing).setNeedWaitModifyLook(true);
-                        }
-                        return null;
+                        // Both sides are ready: the observer itself must still be placed.
+                        // Requiring an existing observer chain here made isolated observers
+                        // permanently unplaceable when their input and output blocks were ready.
+                        return new Action().setLookDirection(facing).setNeedWaitModifyLook(true);
                     }
 
                     if (inputState == BlockMatchingType.CORRECT) {
