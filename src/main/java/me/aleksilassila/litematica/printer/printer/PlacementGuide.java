@@ -462,7 +462,7 @@ public class PlacementGuide {
                         // Both sides are ready: the observer itself must still be placed.
                         // Requiring an existing observer chain here made isolated observers
                         // permanently unplaceable when their input and output blocks were ready.
-                        return new Action().setLookDirection(facing.getOpposite()).setNeedWaitModifyLook(true);
+                        return new Action().setLookDirection(facing).setNeedWaitModifyLook(true);
                     }
 
                     if (inputState == BlockMatchingType.CORRECT) {
@@ -495,13 +495,13 @@ public class PlacementGuide {
                         if (!output.requiredState.isAir()) {
                             if (output.currentState.isAir() && input.requiredState.getBlock() instanceof WallBlock) {
                                 BlockPosCooldownManager.INSTANCE.setCooldown(ctx.level, "observer", ctx.blockPos, 2);
-                                return new Action().setLookDirection(facing.getOpposite()).setNeedWaitModifyLook(true);
+                                return new Action().setLookDirection(facing).setNeedWaitModifyLook(true);
                             }
                             return null;
                         } else {
                             // 检查是否被其他侦测器侦测
                             if (BlockUtils.checkObserverChain(input)) {
-                                return new Action().setLookDirection(facing.getOpposite()).setNeedWaitModifyLook(true);
+                                return new Action().setLookDirection(facing).setNeedWaitModifyLook(true);
                             }
                             if (!BlockUtils.checkObserverChain(output)) {
                                 return null;
@@ -510,7 +510,7 @@ public class PlacementGuide {
                     }
                 }
 
-                return new Action().setLookDirection(facing.getOpposite()).setNeedWaitModifyLook(true);
+                return new Action().setLookDirection(facing).setNeedWaitModifyLook(true);
             }
             case LADDER -> {
                 Direction facing = ctx.requiredState.getValue(LadderBlock.FACING);
