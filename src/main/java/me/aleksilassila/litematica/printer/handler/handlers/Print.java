@@ -19,6 +19,7 @@ import me.aleksilassila.litematica.printer.utils.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -47,6 +48,8 @@ public class Print extends Module {
     private long diagRemoteWait;
     private long diagLookWait;
     private long diagActionCalls;
+    private long diagFluidBucketAttempts;
+    private final Set<BlockPos> diagFluidBucketSamples = new LinkedHashSet<>();
     public final static String NAME = "print";
 
     private final PlacementGuide guide;
@@ -351,6 +354,9 @@ public class Print extends Module {
             }
         }
         Item[] reqItems = action.getRequiredItems(ctx.requiredState.getBlock());
+        boolean fluidBucketAction = reqItems != null && reqItems.length > 0
+                && (reqItems[0] == Items.WATER_BUCKET || reqItems[0] == Items.LAVA_BUCKET);
+        BlockState fluidActionBefore = fluidBucketAction ? level.getBlockState(blockPos) : null;
         // 检查是否有待交换的物品
         if (RemoteContainerUtils.hasPendingExchange()) {
             if (CI_DIAGNOSTICS) diagRemoteWait++;
@@ -424,6 +430,20 @@ public class Print extends Module {
         if (CI_DIAGNOSTICS) {
             if (needWait) diagLookWait++;
             else diagActionCalls++;
+            if (fluidBucketAction) {
+                diagFluidBucketAttempts++;
+                if (diagFluidBucketSamples.size() < 40 && diagFluidBucketSamples.add(blockPos.immutable())) {
+                    System.out.println("[PRINTER_FLUID_ACTION] pos=" + blockPos
+                            + " item=" + reqItems[0]
+                            + " action=" + action.getClass().getSimpleName()
+                            + " dispatch=" + ActionManager.INSTANCE.lastDispatchStatus
+                            + " result=" + ActionManager.INSTANCE.lastInteractionResult
+                            + " hitTarget=" + ActionManager.INSTANCE.lastDispatchedTarget
+                            + " hitSide=" + ActionManager.INSTANCE.lastDispatchedSide
+                            + " before=" + fluidActionBefore
+                            + " after=" + level.getBlockState(blockPos));
+                }
+            }
         }
         if (needWait) {
             skipIteration.set(true);
@@ -489,6 +509,8 @@ public class Print extends Module {
                 + ",remoteWait=" + diagRemoteWait
                 + ",lookWait=" + diagLookWait
                 + ",actionCalls=" + diagActionCalls
+                + ",fluidBucketAttempts=" + diagFluidBucketAttempts
+                + ",fluidBucketSamples=" + diagFluidBucketSamples
                 + ",structuralTargets=" + structuralStageTargets.size()
                 + ",waterloggedTargets=" + waterloggedStageTargets.size()
                 + ",waterSources=" + waterSourceStageTargets.size()
