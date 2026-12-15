@@ -79,11 +79,12 @@ dependencies {
 loom {
     val commonVmArgs = listOf("-Dmixin.debug.export=true", "-Dmixin.debug.verbose=true", "-Dmixin.env.remapRefMap=true")
     val printerCiTest = project.name == "26.3" && providers.gradleProperty("printerCiTest").orNull == "true"
-    val printerBrushMachineCiTest = project.name == "26.3" && providers.gradleProperty("printerBrushMachineCiTest").orNull == "true"
+    val printerFluidOnlyCiTest = project.name == "26.3" && providers.gradleProperty("printerFluidOnlyCiTest").orNull == "true"
     val schematicCorpusTest = project.name == "26.3" && providers.gradleProperty("schematicCorpusTest").orNull == "true"
     val ciVmArgs = buildList {
         if (printerCiTest) add("-Dlitematica.printer.ciTest=true")
-        if (printerBrushMachineCiTest) add("-Dlitematica.printer.brushMachineCiTest=true")
+        if (printerFluidOnlyCiTest) add("-Dlitematica.printer.brushMachineCiTest=true")
+        if (printerFluidOnlyCiTest) add("-Dlitematica.printer.fluidOnlyCiTest=true")
         if (schematicCorpusTest) add("-Dlitematica.printer.corpusTest=true")
     }
     val programArgs = listOf("--width", "1280", "--height", "720", "--username", "PrinterTest")
