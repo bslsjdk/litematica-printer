@@ -162,6 +162,14 @@ public final class BrushMachineCiTestHarness {
                         + requiredLever + " actual=" + actualLever);
                 return;
             }
+            if (progress.otherMatched != targets.size() - 1
+                    || progress.matchedTotal != targets.size()) {
+                fail("lever powered before all 104 server-side targets matched in the same tick"
+                        + "; matched=" + progress.matchedTotal + "/" + targets.size()
+                        + "; other=" + progress.otherMatched + "/" + (targets.size() - 1)
+                        + "; lever=" + actualLever);
+                return;
+            }
             if (activationTick < 0) {
                 activationTick = ticks;
                 postActivationTicks = 0;
