@@ -302,8 +302,32 @@ public abstract class Module extends ConfigUtils implements ScanTarget {
         diagLastReportTick = tick;
         SearchScheduler.ScanDiagnostics scan = SearchScheduler.INSTANCE.getDiagnostics(id);
         ActionManager actions = ActionManager.INSTANCE;
+        String searchBoxBounds = "none";
+        String currentRangeBounds = "none";
+        boolean searchBoxCoversCurrentRange = false;
+        if (player != null && box != null && box.get() != null) {
+            PrinterBox searchBox = box.get();
+            double range = ConfigUtils.getEffectiveRange();
+            int currentMinX = (int) Math.floor(player.getX() - range);
+            int currentMaxX = (int) Math.ceil(player.getX() + range);
+            int currentMinY = (int) Math.floor(player.getEyeY() - range);
+            int currentMaxY = (int) Math.ceil(player.getEyeY() + range);
+            int currentMinZ = (int) Math.floor(player.getZ() - range);
+            int currentMaxZ = (int) Math.ceil(player.getZ() + range);
+            searchBoxBounds = "(" + searchBox.minX + "," + searchBox.minY + "," + searchBox.minZ + ")->("
+                    + searchBox.maxX + "," + searchBox.maxY + "," + searchBox.maxZ + ")";
+            currentRangeBounds = "(" + currentMinX + "," + currentMinY + "," + currentMinZ + ")->("
+                    + currentMaxX + "," + currentMaxY + "," + currentMaxZ + ")";
+            searchBoxCoversCurrentRange = searchBox.minX <= currentMinX && searchBox.maxX >= currentMaxX
+                    && searchBox.minY <= currentMinY && searchBox.maxY >= currentMaxY
+                    && searchBox.minZ <= currentMinZ && searchBox.maxZ >= currentMaxZ;
+        }
         System.out.println("[PRINTER_CI_DIAG] tick=" + tick
                 + " state=" + scanState
+                + " playerEye=" + (player == null ? "none" : player.getEyePosition())
+                + " searchBox=" + searchBoxBounds
+                + " currentRangeBounds=" + currentRangeBounds
+                + " searchBoxCoversCurrentRange=" + searchBoxCoversCurrentRange
                 + " polled=" + diagPolled
                 + " workspaceReject=" + diagWorkspaceRejected
                 + " cooldownReject=" + diagCooldownRejected
