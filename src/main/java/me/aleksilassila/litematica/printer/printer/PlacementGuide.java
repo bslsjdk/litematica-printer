@@ -62,7 +62,7 @@ public class PlacementGuide {
         // Respect the explicit skip-waterlogged setting.
         boolean waterloggedTarget = BlockUtils.isWaterlogged(ctx.requiredState)
                 && !Configs.Print.SKIP_WATERLOGGED_BLOCK.getBooleanValue();
-        if (waterloggedTarget && BlockUtils.isWaterSource(ctx.currentState)) {
+        if (waterloggedTarget && ctx.currentState.getFluidState().is(Fluids.WATER)) {
             state = BlockMatchingType.MISSING_BLOCK;
         } else if (waterloggedTarget
                 && state == BlockMatchingType.MISSING_BLOCK
