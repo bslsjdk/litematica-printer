@@ -12,6 +12,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.NotNull;
@@ -38,6 +39,15 @@ public class ActionManager {
     @Nullable
     public PlayerLook look;
     public boolean needWaitModifyLook = false;
+
+    // Last dispatch outcome is retained for printer diagnostics after clearQueue().
+    @Nullable
+    public InteractionResult lastInteractionResult;
+    public String lastDispatchStatus = "NOT_SENT";
+    @Nullable
+    public BlockPos lastDispatchedTarget;
+    @Nullable
+    public Direction lastDispatchedSide;
     private boolean actionRequiresWaitModifyLook = false;
     @Nullable
     private BooleanSupplier queueValidity = null;
@@ -59,13 +69,23 @@ public class ActionManager {
     }
 
     public ActionManager sendQueue(LocalPlayer player) {
+        lastInteractionResult = null;
+        lastDispatchedTarget = target == null ? null : target.immutable();
+        lastDispatchedSide = side;
+        lastDispatchStatus = "START";
         if (target == null || side == null || hitModifier == null) {
+            lastDispatchStatus = "EMPTY_QUEUE";
             clearQueue();
             return this;
         }
         // 发送前重新检查能否交互到
-        if (!PlayerUtils.canInteracted(target)
-                || (queueValidity != null && !queueValidity.getAsBoolean())) {
+        if (!PlayerUtils.canInteracted(target)) {
+            lastDispatchStatus = "OUT_OF_REACH";
+            clearQueue();
+            return this;
+        }
+        if (queueValidity != null && !queueValidity.getAsBoolean()) {
+            lastDispatchStatus = "REJECTED_BY_SELECTION";
             clearQueue();
             return this;
         }
@@ -78,6 +98,7 @@ public class ActionManager {
                 Direction lookDirection = BlockUtils.orderedByNearest(look.yaw(), look.pitch())[0];
                 if (lookDirection.getAxis().isHorizontal()) {
                     needWaitModifyLook = true;
+                    lastDispatchStatus = "WAITING_FOR_LOOK";
                     return this;
                 }
             }
@@ -123,14 +144,19 @@ public class ActionManager {
                 player.setXRot(look.pitch());
             }
             try {
-                gameModeExtension.litematica_printer$useItemOn(
+                lastInteractionResult = gameModeExtension.litematica_printer$useItemOn(
                         localPrediction, InteractionHand.MAIN_HAND, blockHitResult);
+                lastDispatchStatus = localPrediction
+                        ? "LOCAL_PREDICTION"
+                        : "PACKET_QUEUED";
             } finally {
                 if (localPrediction && look != null) {
                     player.setYRot(previousYaw);
                     player.setXRot(previousPitch);
                 }
             }
+        } else {
+            lastDispatchStatus = "NO_GAME_MODE_EXTENSION";
         }
         if (useShift && !wasSneak) {
             setShift(player, false);
