@@ -27,6 +27,7 @@ import java.util.concurrent.PriorityBlockingQueue;
 
 // 全模块共用的异步搜索管线：主线程提交任务，工作线程扫描，主线程从队列消费
 public final class SearchScheduler {
+    private static final boolean CI_DIAGNOSTICS = Boolean.getBoolean("litematica.printer.ciDiagnostics");
     public static final SearchScheduler INSTANCE = new SearchScheduler();
 
     private static final int TILE_EDGE = 16;
@@ -106,8 +107,10 @@ public final class SearchScheduler {
         }
         if (!busy.compareAndSet(false, true)) return false;
 
-        scanCounters.clear();
-        for (SearchSpec spec : specs) scanCounters.put(spec.moduleId(), new ScanCounters());
+        if (CI_DIAGNOSTICS) {
+            scanCounters.clear();
+            for (SearchSpec spec : specs) scanCounters.put(spec.moduleId(), new ScanCounters());
+        }
 
         List<Tile> tiles = new ArrayList<>();
         for (SearchSpec spec : specs) addTiles(spec, tiles);
@@ -177,7 +180,9 @@ public final class SearchScheduler {
 
     private static List<BlockPos> scan(Tile tile) {
         SearchSpec spec = tile.spec();
-        ScanCounters counters = INSTANCE.scanCounters.computeIfAbsent(spec.moduleId(), ignored -> new ScanCounters());
+        ScanCounters counters = CI_DIAGNOSTICS
+                ? INSTANCE.scanCounters.computeIfAbsent(spec.moduleId(), ignored -> new ScanCounters())
+                : null;
         ScanTarget target = spec.target();
         @Nullable Vec3 eyePos = spec.eyePos();
         RadiusShapeType shape = spec.shape();
@@ -185,9 +190,9 @@ public final class SearchScheduler {
 
         List<BlockPos> found = new ArrayList<>();
         for (BlockPos pos : tile.toBox()) {
-            counters.scanned.increment();
+            if (counters != null) counters.scanned.increment();
             if (eyePos != null && !PlayerUtils.canInteracted(pos, eyePos, range, shape)) {
-                counters.outOfRange.increment();
+                if (counters != null) counters.outOfRange.increment();
                 continue;
             }
 
@@ -199,7 +204,7 @@ public final class SearchScheduler {
                 inWorkspace = false;
             }
             if (!inWorkspace) {
-                counters.outsideWorkspace.increment();
+                if (counters != null) counters.outsideWorkspace.increment();
                 continue;
             }
 
@@ -207,13 +212,13 @@ public final class SearchScheduler {
             try {
                 candidate = target.isCandidatePos(pos);
             } catch (Throwable throwable) {
-                counters.candidateErrors.increment();
+                if (counters != null) counters.candidateErrors.increment();
                 candidate = false;
             }
             if (candidate) {
-                counters.candidatesFound.increment();
+                if (counters != null) counters.candidatesFound.increment();
                 found.add(pos.immutable());
-            } else {
+            } else if (counters != null) {
                 counters.alreadyCorrect.increment();
             }
         }
