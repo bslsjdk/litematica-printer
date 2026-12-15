@@ -167,8 +167,12 @@ public class Print extends Module {
         // and its neighbor-update behavior may propagate that water.
         boolean waterEnvironment = BlockUtils.isWaterlogged(required) || BlockUtils.needsWater(required);
         if (waterEnvironment) {
-            if (!(Configs.Print.SKIP_WATERLOGGED_BLOCK.getBooleanValue()
-                    && BlockUtils.isWaterlogged(required))) {
+            // Match PlacementGuide's actual skip rule exactly. Otherwise skipped
+            // seagrass/coral/waterlogged targets remain permanently incomplete
+            // and can hold the final lava phase closed forever.
+            boolean skippedByWaterConfig = Configs.Print.SKIP_WATERLOGGED_BLOCK.getBooleanValue()
+                    && (BlockUtils.needsWater(required) || BlockUtils.isLiveCoral(required));
+            if (!skippedByWaterConfig) {
                 registerWaterStageTarget(pos);
             }
             return 1;
