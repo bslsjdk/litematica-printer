@@ -1,0 +1,357 @@
+{
+  "schema_version": 1,
+  "game_version": "26.3",
+  "source": "MC-Schematics.com public .litematic listings",
+  "download_policy": "Downloaded at CI runtime for private compatibility testing. Do not commit or redistribute the binary files.",
+  "assets": [
+    {
+      "id": "item_sorting_facility",
+      "title": "Automated Item Sorting and Storage Facility",
+      "category": "automation-storage",
+      "file": "automated-item-sorting-and-storage-facility.litematic",
+      "url": "https://files.mc-schematics.com/b/4affc698fe/automated-item-sorting-and-storage-facility.litematic",
+      "source_page": "https://mc-schematics.com/s/automated-item-sorting-and-storage-facility-4affc698fe",
+      "expected_blocks": 92787,
+      "expected_palette_types": 73,
+      "dimensions": [
+        87,
+        35,
+        92
+      ],
+      "role": "load-and-parse",
+      "focus": [
+        "water",
+        "hopper",
+        "redstone",
+        "trapdoor",
+        "observer",
+        "large"
+      ]
+    },
+    {
+      "id": "mob_farm_item_sorter",
+      "title": "Automatic Mob Farm With Item Sorter",
+      "category": "automation-farm",
+      "file": "automatic-mob-farm-with-item-sorter.litematic",
+      "url": "https://files.mc-schematics.com/b/d8a7dd8335/automatic-mob-farm-with-item-sorter.litematic",
+      "source_page": "https://mc-schematics.com/s/automatic-mob-farm-with-item-sorter-d8a7dd8335",
+      "expected_blocks": 4214,
+      "expected_palette_types": 14,
+      "dimensions": [
+        49,
+        135,
+        54
+      ],
+      "role": "load-and-parse",
+      "focus": [
+        "water",
+        "hopper",
+        "redstone",
+        "observer",
+        "dispenser"
+      ]
+    },
+    {
+      "id": "wood_farm_storage",
+      "title": "Automated Wood Farm With Storage",
+      "category": "automation-farm",
+      "file": "automated-wood-farm-with-storage.litematic",
+      "url": "https://files.mc-schematics.com/b/a1d74520fc/automated-wood-farm-with-storage.litematic",
+      "source_page": "https://mc-schematics.com/s/automated-wood-farm-with-storage-a1d74520fc",
+      "expected_blocks": 3496,
+      "expected_palette_types": 44,
+      "dimensions": [
+        20,
+        28,
+        23
+      ],
+      "role": "load-and-parse",
+      "focus": [
+        "piston",
+        "observer",
+        "hopper",
+        "trapdoor"
+      ]
+    },
+    {
+      "id": "mob_farm_resources",
+      "title": "Automated Mob Farm for Resources",
+      "category": "automation-farm",
+      "file": "automated-mob-farm-for-resources.litematic",
+      "url": "https://files.mc-schematics.com/b/87cf83f8ad/automated-mob-farm-for-resources.litematic",
+      "source_page": "https://mc-schematics.com/s/automated-mob-farm-for-resources-87cf83f8ad",
+      "expected_blocks": 20566,
+      "expected_palette_types": 38,
+      "role": "load-and-parse",
+      "focus": [
+        "water",
+        "observer",
+        "hopper",
+        "dispenser",
+        "redstone"
+      ]
+    },
+    {
+      "id": "string_duplicator",
+      "title": "Automatic String Duplicator Farm",
+      "category": "redstone-machine",
+      "file": "automatic-string-duplicator-farm.litematic",
+      "url": "https://files.mc-schematics.com/b/c034737004/automatic-string-duplicator-farm.litematic",
+      "source_page": "https://mc-schematics.com/s/automatic-string-duplicator-farm-c034737004",
+      "expected_blocks": 113,
+      "expected_palette_types": 9,
+      "role": "placement-candidate",
+      "focus": [
+        "water",
+        "trapdoor",
+        "hopper",
+        "tripwire"
+      ]
+    },
+    {
+      "id": "village_farm_storage",
+      "title": "Village Farm with Controlled Storage",
+      "category": "automation-farm",
+      "file": "village-farm-with-controlled-storage.litematic",
+      "url": "https://files.mc-schematics.com/b/d3aae181f2/village-farm-with-controlled-storage.litematic",
+      "source_page": "https://mc-schematics.com/s/village-farm-with-controlled-storage-d3aae181f2",
+      "expected_blocks": 1869,
+      "expected_palette_types": 40,
+      "dimensions": [
+        17,
+        29,
+        12
+      ],
+      "role": "load-and-parse",
+      "focus": [
+        "water",
+        "storage",
+        "redstone"
+      ]
+    },
+    {
+      "id": "stone_farm_shulker_loader",
+      "title": "Automatic Stone Farm With Shulker Loader",
+      "category": "automation-farm",
+      "file": "automatic-stone-farm-with-shulker-loader.litematic",
+      "url": "https://files.mc-schematics.com/b/fb10ae4c81/automatic-stone-farm-with-shulker-loader.litematic",
+      "source_page": "https://mc-schematics.com/s/automatic-stone-farm-with-shulker-loader-fb10ae4c81",
+      "expected_blocks": 1864,
+      "expected_palette_types": 35,
+      "role": "load-and-parse",
+      "focus": [
+        "water",
+        "hopper",
+        "observer",
+        "redstone",
+        "shulker"
+      ]
+    },
+    {
+      "id": "survival_house_world",
+      "title": "Survival House World",
+      "category": "house",
+      "file": "survival-house-world-minecraft-schematic.litematic",
+      "url": "https://files.mc-schematics.com/b/5d0b01271f/survival-house-world-minecraft-schematic.litematic",
+      "source_page": "https://mc-schematics.com/s/survival-house-world-minecraft-schematic-5d0b01271f",
+      "expected_blocks": 393,
+      "expected_palette_types": 17,
+      "role": "placement-candidate",
+      "focus": [
+        "basic-building"
+      ]
+    },
+    {
+      "id": "easy_survival_home",
+      "title": "Easy Minecraft Survival Home",
+      "category": "house",
+      "file": "simple-survival-base.litematic",
+      "url": "https://files.mc-schematics.com/b/eb01eb730c/simple-survival-base.litematic",
+      "source_page": "https://mc-schematics.com/s/simple-survival-base-eb01eb730c",
+      "expected_blocks": 1616,
+      "expected_palette_types": 43,
+      "dimensions": [
+        19,
+        28,
+        16
+      ],
+      "role": "load-and-parse",
+      "focus": [
+        "doors",
+        "stairs",
+        "slabs",
+        "building"
+      ]
+    },
+    {
+      "id": "basic_house",
+      "title": "Basic House Minecraft Build",
+      "category": "house",
+      "file": "basic-house-minecraft-build.litematic",
+      "url": "https://files.mc-schematics.com/b/4bdd42cf04/basic-house-minecraft-build.litematic",
+      "source_page": "https://mc-schematics.com/s/basic-house-minecraft-build-4bdd42cf04",
+      "expected_blocks": 3807,
+      "expected_palette_types": 61,
+      "role": "load-and-parse",
+      "focus": [
+        "building",
+        "stairs",
+        "slabs"
+      ]
+    },
+    {
+      "id": "custom_tree_1",
+      "title": "Custom Tree #1",
+      "category": "decoration-tree",
+      "file": "custom-tree-1-schematic.litematic",
+      "url": "https://files.mc-schematics.com/b/a2423a872d/custom-tree-1-schematic.litematic",
+      "source_page": "https://mc-schematics.com/s/custom-tree-1-schematic-a2423a872d",
+      "expected_blocks": 496,
+      "expected_palette_types": 9,
+      "role": "load-and-parse",
+      "focus": [
+        "leaves",
+        "trapdoor",
+        "fence"
+      ]
+    },
+    {
+      "id": "integrated_farms_mega_base",
+      "title": "Modern Survival Base with Integrated Farms and Lower Level",
+      "category": "mega-base-stress",
+      "file": "modern-survival-base-with-integrated-farms-and-lower-level.litematic",
+      "url": "https://files.mc-schematics.com/b/110ce4cfc5/modern-survival-base-with-integrated-farms-and-lower-level.litematic",
+      "source_page": "https://mc-schematics.com/s/modern-survival-base-with-integrated-farms-and-lower-level-110ce4cfc5",
+      "expected_blocks": 844297,
+      "expected_palette_types": 464,
+      "dimensions": [
+        240,
+        65,
+        240
+      ],
+      "role": "load-and-parse-stress",
+      "focus": [
+        "large",
+        "high-palette",
+        "farms",
+        "storage"
+      ]
+    },
+    {
+      "id": "auto_storage_mega_base",
+      "title": "Modern Survival Base With Auto Storage",
+      "category": "mega-base-stress",
+      "file": "modern-survival-base-with-auto-storage.litematic",
+      "url": "https://files.mc-schematics.com/b/d3796551e3/modern-survival-base-with-auto-storage.litematic",
+      "source_page": "https://mc-schematics.com/s/modern-survival-base-with-auto-storage-d3796551e3",
+      "expected_blocks": 125695,
+      "expected_palette_types": 225,
+      "dimensions": [
+        209,
+        46,
+        209
+      ],
+      "role": "load-and-parse-stress",
+      "focus": [
+        "large",
+        "storage",
+        "redstone"
+      ]
+    },
+    {
+      "id": "spruce_survival_house",
+      "title": "Spruce Survival House",
+      "category": "house",
+      "file": "spruce-survival-house.litematic",
+      "url": "https://files.mc-schematics.com/b/cf7cb973d1/spruce-survival-house.litematic",
+      "source_page": "https://mc-schematics.com/s/spruce-survival-house-cf7cb973d1",
+      "expected_blocks": 9185,
+      "expected_palette_types": 71,
+      "dimensions": [
+        35,
+        27,
+        52
+      ],
+      "role": "load-and-parse",
+      "focus": [
+        "building",
+        "wood",
+        "trapdoor"
+      ]
+    },
+    {
+      "id": "simple_house",
+      "title": "A Simple House",
+      "category": "house",
+      "file": "a-simple-house.litematic",
+      "url": "https://files.mc-schematics.com/b/ac30210859/a-simple-house.litematic",
+      "source_page": "https://mc-schematics.com/s/a-simple-house-ac30210859",
+      "expected_blocks": 2841,
+      "expected_palette_types": 46,
+      "role": "load-and-parse",
+      "focus": [
+        "building",
+        "stairs",
+        "slabs"
+      ]
+    },
+    {
+      "id": "forest_mansion",
+      "title": "Modern Forest Mansion Survival Mega Base",
+      "category": "large-house",
+      "file": "modern-forest-mansion-survival-mega-base.litematic",
+      "url": "https://files.mc-schematics.com/b/abb2f8eb98/modern-forest-mansion-survival-mega-base.litematic",
+      "source_page": "https://mc-schematics.com/s/modern-forest-mansion-survival-mega-base-abb2f8eb98",
+      "expected_blocks": 37219,
+      "expected_palette_types": 159,
+      "dimensions": [
+        70,
+        46,
+        107
+      ],
+      "role": "load-and-parse",
+      "focus": [
+        "large",
+        "building",
+        "many-block-types"
+      ]
+    },
+    {
+      "id": "medieval_home",
+      "title": "Classic Survival Medieval Home",
+      "category": "house",
+      "file": "classic-survival-medieval-home-schematic.litematic",
+      "url": "https://files.mc-schematics.com/b/c83d8187b4/classic-survival-medieval-home-schematic.litematic",
+      "source_page": "https://mc-schematics.com/s/classic-survival-medieval-home-schematic-c83d8187b4",
+      "expected_blocks": 6629,
+      "expected_palette_types": 51,
+      "dimensions": [
+        45,
+        21,
+        35
+      ],
+      "role": "load-and-parse",
+      "focus": [
+        "building",
+        "stairs",
+        "trapdoor"
+      ]
+    },
+    {
+      "id": "tree_house_mega_base",
+      "title": "Tree House Mega Base",
+      "category": "mega-base-stress",
+      "file": "tree-house-mega-base.litematic",
+      "url": "https://files.mc-schematics.com/b/ae25781fe3/tree-house-mega-base.litematic",
+      "source_page": "https://mc-schematics.com/s/tree-house-mega-base-ae25781fe3",
+      "expected_blocks": 259839,
+      "expected_palette_types": 71,
+      "role": "load-and-parse-stress",
+      "focus": [
+        "large",
+        "tree",
+        "leaves"
+      ]
+    }
+  ]
+}
