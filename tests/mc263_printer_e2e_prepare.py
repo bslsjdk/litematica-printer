@@ -45,13 +45,13 @@ def main() -> int:
             "time set day",
             "weather clear",
             "fill -4 62 -4 4 62 4 minecraft:stone",
-            "setblock 0 64 0 minecraft:stone",
+            "setblock 0 64 0 minecraft:air",
             "setblock 0 65 0 minecraft:air",
             "setblock 0 66 0 minecraft:stone",
             f"gamemode creative {PLAYER}",
             f"clear {PLAYER}",
             f"give {PLAYER} minecraft:observer 64",
-            f"tp {PLAYER} 2.5 63 0.5",
+            f"tp {PLAYER} 0.5 63 0.5",
             # Written last: the client harness waits for this marker before
             # loading its schematic or enabling the printer.
             "setblock 4 64 0 minecraft:gold_block",
