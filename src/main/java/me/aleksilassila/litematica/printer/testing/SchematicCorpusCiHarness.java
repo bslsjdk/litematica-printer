@@ -1,6 +1,5 @@
 package me.aleksilassila.litematica.printer.testing;
 
-//#if MC >= 260300
 import fi.dy.masa.litematica.data.SchematicHolder;
 import fi.dy.masa.litematica.schematic.LitematicaSchematic;
 import fi.dy.masa.litematica.schematic.container.LitematicaBlockStateContainer;
@@ -282,9 +281,3 @@ public final class SchematicCorpusCiHarness {
                 + " found=0 parsed=0 failed=1");
     }
 }
-//#else
-public final class SchematicCorpusCiHarness {
-    public static void init() {
-    }
-}
-//#endif
