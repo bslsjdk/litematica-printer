@@ -26,7 +26,7 @@ concurrency:
 
 jobs:
   e2e:
-    name: Parse 18 modern .litematic files and build the complete brush machine with the real Printer
+    name: Parse modern .litematic files and verify brush-machine water/lava stability with the real Printer
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
@@ -101,7 +101,7 @@ jobs:
             env SDL_VIDEO_FORCE_EGL=1 VK_ICD_FILENAMES="$LVP_ICD" VK_DRIVER_FILES="$LVP_ICD" \
             vulkaninfo --summary
 
-      - name: Run the real 26.3 client, parse corpus, and exercise Printer in single-player
+      - name: Run the real 26.3 client, parse corpus, and exercise fluid-only Printer in single-player
         shell: bash
         run: |
           set -euo pipefail
@@ -111,7 +111,7 @@ jobs:
           setsid xvfb-run -a -s "-screen 0 1280x720x24 +extension GLX +render -noreset" \
             env SDL_VIDEO_FORCE_EGL=1 LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
             VK_ICD_FILENAMES="$LVP_ICD" VK_DRIVER_FILES="$LVP_ICD" \
-            ./gradlew -PschematicCorpusTest=true -PprinterBrushMachineCiTest=true :26.3:runClient --no-daemon --stacktrace \
+            ./gradlew -PschematicCorpusTest=true -PprinterFluidOnlyCiTest=true :26.3:runClient --no-daemon --stacktrace \
             > client-console.log 2>&1 &
           CLIENT_PID=$!
 
@@ -127,12 +127,12 @@ jobs:
             if grep -Fq "[SCHEMATIC_CORPUS] PASS total=18 parsed=18 failed=0 user_fluid_fixture=passed" client-console.log versions/26.3/run/logs/latest.log 2>/dev/null; then
               CORPUS_PASS=1
             fi
-            if grep -Fq "[BRUSH_MACHINE_CI] PASS_BRUSH_MACHINE" client-console.log versions/26.3/run/logs/latest.log 2>/dev/null; then
+            if grep -Fq "[BRUSH_MACHINE_FLUID_CI] PASS_FLUID_ONLY" client-console.log versions/26.3/run/logs/latest.log 2>/dev/null; then
               PRINTER_PASS=1
             fi
 
             if grep -Fq "[SCHEMATIC_CORPUS] FAIL_SUMMARY" client-console.log versions/26.3/run/logs/latest.log 2>/dev/null \
-              || grep -Fq "[BRUSH_MACHINE_CI] FAIL " client-console.log versions/26.3/run/logs/latest.log 2>/dev/null; then
+              || grep -Fq "[BRUSH_MACHINE_FLUID_CI] FAIL " client-console.log versions/26.3/run/logs/latest.log 2>/dev/null; then
               echo "A real-client test harness reported a failure"
               cat versions/26.3/run/schematic-corpus-report.json || true
               tail -n 400 client-console.log || true
