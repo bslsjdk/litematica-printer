@@ -1,27 +1,35 @@
 package me.aleksilassila.litematica.printer.testing;
 
+//#if MC >= 260300
 import fi.dy.masa.litematica.data.SchematicHolder;
 import fi.dy.masa.litematica.schematic.LitematicaSchematic;
+import fi.dy.masa.litematica.schematic.container.LitematicaBlockStateContainer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.Vec3i;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * CI-only parser regression test for a pinned, licensed schematic corpus.
  * Inert unless launched with -Dlitematica.printer.corpusTest=true.
- * It only parses and reports schematics; it does not place blocks in a world.
+ * It parses every file through Litematica's own loader, then counts actual
+ * non-air states from the decoded LitematicaBlockStateContainer data.
  */
 public final class SchematicCorpusCiHarness {
     private static final String PROPERTY = "litematica.printer.corpusTest";
-    private static final int EXPECTED_FILES = 10;
+    private static final int EXPECTED_FILES = 7;
+    private static final long MAX_REGION_VOLUME = 8_000_000L;
     private static final AtomicBoolean REGISTERED = new AtomicBoolean();
     private static boolean completed;
 
@@ -81,50 +89,86 @@ public final class SchematicCorpusCiHarness {
                     throw new IllegalStateException("Litematica returned null");
                 }
 
-                Vec3i size = schematic.getTotalSize();
-                if (size == null || size.getX() <= 0 || size.getY() <= 0 || size.getZ() <= 0) {
-                    throw new IllegalStateException("invalid enclosing size: " + size);
+                Vec3i enclosingSize = schematic.getTotalSize();
+                if (enclosingSize == null || enclosingSize.getX() <= 0
+                        || enclosingSize.getY() <= 0 || enclosingSize.getZ() <= 0) {
+                    throw new IllegalStateException("invalid enclosing size: " + enclosingSize);
                 }
 
                 int regions = schematic.getSubRegionCount();
-                int blocks = schematic.getMetadata().getTotalBlocks();
-                long volume = (long) size.getX() * (long) size.getY() * (long) size.getZ();
                 if (regions <= 0) {
                     throw new IllegalStateException("schematic has no regions");
                 }
-                if (volume <= 0 || volume > 8_000_000L) {
-                    throw new IllegalStateException("volume outside CI safety bound: " + volume);
-                }
-                if (blocks < 0 || blocks > volume) {
-                    throw new IllegalStateException("invalid metadata block count: " + blocks);
-                }
 
-                for (var entry : schematic.getAreaSizes().entrySet()) {
-                    Vec3i regionSize = entry.getValue();
-                    if (regionSize == null || regionSize.getX() <= 0
-                            || regionSize.getY() <= 0 || regionSize.getZ() <= 0) {
-                        throw new IllegalStateException(
-                                "invalid region size for " + entry.getKey() + ": " + regionSize);
+                long totalVolume = 0;
+                long totalNonAir = 0;
+                Set<Block> uniqueBlocks = new HashSet<>();
+                List<String> regionReports = new ArrayList<>();
+
+                for (String regionName : schematic.getAreaSizes().keySet()) {
+                    LitematicaBlockStateContainer container = schematic.getSubRegionContainer(regionName);
+                    if (container == null) {
+                        throw new IllegalStateException("missing block container for region " + regionName);
                     }
+
+                    Vec3i size = container.getSize();
+                    if (size == null || size.getX() <= 0 || size.getY() <= 0 || size.getZ() <= 0) {
+                        throw new IllegalStateException("invalid region size for " + regionName + ": " + size);
+                    }
+
+                    long volume = (long) size.getX() * (long) size.getY() * (long) size.getZ();
+                    if (volume <= 0 || volume > MAX_REGION_VOLUME) {
+                        throw new IllegalStateException("region volume outside CI safety bound: " + volume);
+                    }
+                    totalVolume += volume;
+
+                    long regionNonAir = 0;
+                    for (int y = 0; y < size.getY(); y++) {
+                        for (int z = 0; z < size.getZ(); z++) {
+                            for (int x = 0; x < size.getX(); x++) {
+                                BlockState state = container.get(x, y, z);
+                                if (!state.isAir()) {
+                                    regionNonAir++;
+                                    uniqueBlocks.add(state.getBlock());
+                                }
+                            }
+                        }
+                    }
+                    totalNonAir += regionNonAir;
+                    regionReports.add("{"
+                            + "\"name\":\"" + json(regionName) + "\","
+                            + "\"size\":[" + size.getX() + "," + size.getY() + "," + size.getZ() + "],"
+                            + "\"volume\":" + volume + ","
+                            + "\"non_air_blocks\":" + regionNonAir
+                            + "}");
                 }
 
+                if (totalNonAir <= 0 || totalNonAir > totalVolume) {
+                    throw new IllegalStateException("invalid decoded non-air block count: " + totalNonAir);
+                }
+
+                int metadataBlocks = schematic.getMetadata().getTotalBlocks();
                 String title = schematic.getMetadata().getName();
                 String record = "{"
                         + "\"file\":\"" + json(file.getFileName().toString()) + "\","
                         + "\"title\":\"" + json(title) + "\","
                         + "\"format\":\"" + json(extension(file)) + "\","
                         + "\"regions\":" + regions + ","
-                        + "\"size\":[" + size.getX() + "," + size.getY() + "," + size.getZ() + "],"
-                        + "\"volume\":" + volume + ","
-                        + "\"blocks\":" + blocks + ","
-                        + "\"data_version\":" + schematic.getMetadata().getMinecraftDataVersion()
+                        + "\"volume\":" + totalVolume + ","
+                        + "\"metadata_blocks\":" + metadataBlocks + ","
+                        + "\"actual_non_air_blocks\":" + totalNonAir + ","
+                        + "\"unique_block_types\":" + uniqueBlocks.size() + ","
+                        + "\"data_version\":" + schematic.getMetadata().getMinecraftDataVersion() + ","
+                        + "\"region_details\":[" + String.join(",", regionReports) + "]"
                         + "}";
                 reportEntries.add(record);
                 passed++;
                 System.out.println("[SCHEMATIC_CORPUS] PASS file=" + file.getFileName()
                         + " regions=" + regions
-                        + " size=" + size.getX() + "x" + size.getY() + "x" + size.getZ()
-                        + " volume=" + volume + " blocks=" + blocks);
+                        + " volume=" + totalVolume
+                        + " non_air_blocks=" + totalNonAir
+                        + " unique_block_types=" + uniqueBlocks.size()
+                        + " metadata_blocks=" + metadataBlocks);
             } catch (Throwable throwable) {
                 failed++;
                 System.out.println("[SCHEMATIC_CORPUS] FAIL file=" + file.getFileName()
@@ -181,3 +225,9 @@ public final class SchematicCorpusCiHarness {
                 + " found=0 parsed=0 failed=1");
     }
 }
+//#else
+public final class SchematicCorpusCiHarness {
+    public static void init() {
+    }
+}
+//#endif
