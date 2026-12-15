@@ -156,7 +156,7 @@ def download(url: str, source_page: str, target: Path) -> tuple[str, int]:
         },
     )
     last_error: Exception | None = None
-    for attempt in range(1, 4):
+    for attempt in range(1, 7):
         temp_name: str | None = None
         try:
             with urllib.request.urlopen(request, timeout=50) as response:
@@ -191,9 +191,18 @@ def download(url: str, source_page: str, target: Path) -> tuple[str, int]:
                     Path(temp_name).unlink(missing_ok=True)
                 except OSError:
                     pass
-            if attempt < 3:
-                time.sleep(attempt * 2)
-    raise CorpusError(f"download failed after 3 attempts: {last_error}")
+            if attempt < 6:
+                # File hosts may rate-limit bursts of public asset downloads.
+                retry_after = None
+                if isinstance(exc, urllib.error.HTTPError):
+                    retry_after = exc.headers.get("Retry-After")
+                try:
+                    delay = min(45.0, float(retry_after)) if retry_after else min(45.0, 2.0 ** attempt)
+                except (TypeError, ValueError):
+                    delay = min(45.0, 2.0 ** attempt)
+                print(f"[corpus] retry {attempt}/6 in {delay:.0f}s: {exc}", file=sys.stderr, flush=True)
+                time.sleep(delay)
+    raise CorpusError(f"download failed after 6 attempts: {last_error}")
 
 
 def integer(compound: Any, key: str, default: int = 0) -> int:
@@ -203,11 +212,12 @@ def integer(compound: Any, key: str, default: int = 0) -> int:
     return value if isinstance(value, int) else default
 
 
-def dimension_tuple(tag: Any) -> tuple[int, int, int] | None:
+def dimension_tuple(tag: Any, absolute: bool = True) -> tuple[int, int, int] | None:
     if not isinstance(tag, dict):
         return None
     try:
-        return (abs(int(tag["x"])), abs(int(tag["y"])), abs(int(tag["z"])))
+        values = (int(tag["x"]), int(tag["y"]), int(tag["z"]))
+        return tuple(abs(value) for value in values) if absolute else values
     except (KeyError, TypeError, ValueError):
         return None
 
@@ -323,7 +333,7 @@ def analyse_schematic(path: Path, asset: dict[str, Any]) -> dict[str, Any]:
         storage_words += block_states.length
         region_reports.append({
             "name": region_name,
-            "position": dimension_tuple(region.get("Position")),
+            "position": dimension_tuple(region.get("Position"), absolute=False),
             "size": dims,
             "volume": volume,
             "palette_size": len(palette),
@@ -345,12 +355,17 @@ def analyse_schematic(path: Path, asset: dict[str, Any]) -> dict[str, Any]:
     mismatches: list[str] = []
     if expected_blocks is not None and declared_blocks >= 0 and declared_blocks != expected_blocks:
         mismatches.append(f"site block count {expected_blocks} != file metadata {declared_blocks}")
-    if expected_palette is not None:
-        actual_palette_types = len(aggregate)
-        # The web listing can count only placed states, while the file palette
-        # may include zero-frequency entries (commonly air).
-        if actual_palette_types < 1:
-            mismatches.append("no used block-state palette entries")
+    actual_palette_types_all = len(aggregate)
+    actual_palette_types_non_air = len([
+        name for name in aggregate
+        if name not in ("minecraft:air", "minecraft:cave_air", "minecraft:void_air")
+    ])
+    if expected_palette is not None and actual_palette_types_non_air != expected_palette:
+        mismatches.append(
+            f"site block-type count {expected_palette} != decoded non-air types {actual_palette_types_non_air}"
+        )
+    if actual_palette_types_all < 1:
+        mismatches.append("no used block-state palette entries")
     if expected_dims and enclosing_dims and list(enclosing_dims) != list(expected_dims):
         mismatches.append(f"site dimensions {expected_dims} != file enclosing size {list(enclosing_dims)}")
 
@@ -373,7 +388,8 @@ def analyse_schematic(path: Path, asset: dict[str, Any]) -> dict[str, Any]:
         "actual_region_count": len(region_reports),
         "actual_volume": total_volume,
         "actual_non_air_blocks": total_non_air,
-        "actual_palette_types": len(aggregate),
+        "actual_palette_types": actual_palette_types_non_air,
+        "actual_palette_types_including_air": actual_palette_types_all,
         "stored_long_words": storage_words,
         "features": {
             "water_blocks": total_water,
@@ -446,6 +462,8 @@ def main() -> int:
         except Exception as exc:
             report["failed"].append({"id": asset_id, "file": filename, "error": str(exc)})
             print(f"[corpus] FAIL id={asset_id}: {exc}", file=sys.stderr, flush=True)
+        if index < len(assets):
+            time.sleep(1.25)
 
     report["downloaded_count"] = len(report["downloaded"])
     report["failed_count"] = len(report["failed"])
