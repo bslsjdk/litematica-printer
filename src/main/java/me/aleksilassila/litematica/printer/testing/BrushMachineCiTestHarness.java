@@ -13,6 +13,8 @@ import fi.dy.masa.litematica.util.PositionUtils;
 import fi.dy.masa.malilib.util.LayerMode;
 import fi.dy.masa.litematica.world.SchematicWorldHandler;
 import me.aleksilassila.litematica.printer.config.Configs;
+import me.aleksilassila.litematica.printer.enums.RadiusShapeType;
+import me.aleksilassila.litematica.printer.utils.PlayerUtils;
 import me.aleksilassila.litematica.printer.mixin.printer.litematica.InventoryUtilsAccessor;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.client.Minecraft;
@@ -73,6 +75,7 @@ public final class BrushMachineCiTestHarness {
     private static List<Vec3> safeApproachRoute = List.of();
     private static int safeApproachIndex;
     private static boolean started;
+    private static boolean reachabilityLogged;
     private static boolean terminal;
     private static int syncTicks;
     private static int ticks;
@@ -141,6 +144,10 @@ public final class BrushMachineCiTestHarness {
 
         if (!started) {
             try {
+                if (!reachabilityLogged) {
+                    logApproachReachability(client);
+                    reachabilityLogged = true;
+                }
                 configurePrinter(client);
             } catch (Throwable throwable) {
                 fail("could not configure creative pick-block slots: " + throwable);
@@ -424,6 +431,10 @@ public final class BrushMachineCiTestHarness {
         if (level == null || player == null) return;
 
         environmentQueued = true;
+        // Establish the configured work radius and keep the printer disabled
+        // before the player begins the diagnostic approach.
+        Configs.Core.WORK_SWITCH.setBooleanValue(false);
+        Configs.Core.WORK_RANGE.setDoubleValue(16.0);
         server.execute(() -> {
             try {
                 for (int x = minX - 2; x <= maxX + 2; x++) {
@@ -505,6 +516,33 @@ public final class BrushMachineCiTestHarness {
                 throwable.printStackTrace();
             }
         });
+    }
+
+    private static void logApproachReachability(Minecraft client) {
+        if (client.player == null) {
+            System.out.println("[BRUSH_MACHINE_CI] APPROACH_REACHABILITY player_missing=true");
+            return;
+        }
+        Vec3 eye = client.player.getEyePosition();
+        int reachable = 0;
+        List<BlockPos> unreachable = new ArrayList<>();
+        double range = Configs.Core.WORK_RANGE.getDoubleValue();
+        RadiusShapeType shape = Configs.Core.ITERATOR_SHAPE.getOptionListValue() instanceof RadiusShapeType value
+                ? value : RadiusShapeType.SPHERE;
+        for (Target target : buildTargets) {
+            if (PlayerUtils.canInteracted(target.pos(), eye, range, shape)) {
+                reachable++;
+            } else {
+                unreachable.add(target.pos());
+            }
+        }
+        System.out.println("[BRUSH_MACHINE_CI] APPROACH_REACHABILITY"
+                + " player=(" + client.player.getX() + "," + client.player.getY() + "," + client.player.getZ() + ")"
+                + " eye=" + eye
+                + " workRange=" + range
+                + " shape=" + shape
+                + " reachable=" + reachable + "/" + buildTargets.size()
+                + " unreachable=" + unreachable);
     }
 
     private static void advanceSafeApproach(Minecraft client, IntegratedServer server) {
