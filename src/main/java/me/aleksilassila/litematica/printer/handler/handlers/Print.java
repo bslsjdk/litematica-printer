@@ -162,6 +162,13 @@ public class Print extends Module {
             if (fluid.getType() == Fluids.LAVA) return fluid.isSource() ? 4 : 5;
             return 5;
         }
+        // Redstone controls must be the final construction stage. In particular,
+        // a powered lever in a schematic must not activate a machine while its
+        // pistons, observers, fluids, or supporting blocks are still being built.
+        // Placement first creates the lever in its default unpowered state; the
+        // normal ClickAction then changes POWERED only after all earlier stages.
+        if (required.is(Blocks.LEVER)) return 6;
+
         // Waterlogged blocks and blocks that require a water environment are
         // indexed separately: a waterlogged block contains source water itself,
         // and its neighbor-update behavior may propagate that water.
