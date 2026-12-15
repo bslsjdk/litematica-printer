@@ -1,4 +1,4 @@
-name: MC 26.3 licensed schematic corpus parse test
+name: MC 26.3 modern Litematica corpus parse test
 
 on:
   push:
@@ -6,8 +6,8 @@ on:
       - mc-26.3
     paths:
       - ".github/workflows/mc263-schematic-corpus.yml"
-      - "tests/schematic_corpus.json"
-      - "tests/download_schematic_corpus.py"
+      - "tests/mc263_schematic_corpus.json"
+      - "tests/download_mc263_schematic_corpus.py"
       - "src/main/java/me/aleksilassila/litematica/printer/testing/SchematicCorpusCiHarness.java"
       - "src/main/java/me/aleksilassila/litematica/printer/LitematicaPrinterMod.java"
       - "build.unobfuscated.gradle.kts"
@@ -23,9 +23,9 @@ concurrency:
 
 jobs:
   parse:
-    name: Download and parse 10 pinned, licensed schematics in Minecraft 26.3
+    name: Download and parse 18 modern .litematic files in Minecraft 26.3
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     env:
       GH_USERNAME: ${{ github.repository_owner }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -41,23 +41,29 @@ jobs:
           java-version: "25"
           cache: gradle
 
-      - name: Download only pinned, licensed assets and verify Git blob hashes
+      - name: Download and structurally validate modern Litematica files
         run: |
-          python3 -m py_compile tests/download_schematic_corpus.py
-          python3 tests/download_schematic_corpus.py
+          python3 -m py_compile tests/download_mc263_schematic_corpus.py
+          python3 tests/download_mc263_schematic_corpus.py
 
-      - name: Confirm downloader fetched all manifest entries
+      - name: Assert the new corpus contains only 18 modern Litematica files
         run: |
           python3 - <<'PY'
           import json
           from pathlib import Path
 
-          manifest = json.loads(Path("tests/schematic_corpus.json").read_text())
-          report = json.loads(Path("versions/26.3/run/schematics/corpus/download-report.json").read_text())
-          assert len(manifest["assets"]) == 10, len(manifest["assets"])
-          assert len(report["files"]) == 10, report
-          assert report["failed"] == [], report["failed"]
-          print(f"Verified {len(report['files'])} files from pinned repositories.")
+          manifest = json.loads(Path("tests/mc263_schematic_corpus.json").read_text())
+          report = json.loads(Path("build/reports/mc263-schematic-corpus.json").read_text())
+          assert len(manifest["assets"]) == 18, len(manifest["assets"])
+          assert all(asset["file"].endswith(".litematic") for asset in manifest["assets"])
+          assert report["manifest_asset_count"] == 18, report
+          assert report["downloaded_count"] == 18, report
+          assert report["failed_count"] == 0, report["failed"]
+          for item in report["downloaded"]:
+              features = item["features"]
+              assert features["water_blocks"] == features["water_source"] + features["water_flowing"]
+              assert features["lava_blocks"] == features["lava_source"] + features["lava_flowing"]
+          print(f"Validated {len(report['downloaded'])} .litematic files.")
           PY
 
       - name: Install headless display and Mesa software Vulkan
@@ -94,13 +100,13 @@ jobs:
           trap cleanup EXIT
 
           PASS=0
-          for i in $(seq 1 330); do
-            if grep -Fq "[SCHEMATIC_CORPUS] PASS total=10 parsed=10 failed=0" client-console.log versions/26.3/run/logs/latest.log 2>/dev/null; then
+          for i in $(seq 1 600); do
+            if grep -Fq "[SCHEMATIC_CORPUS] PASS total=18 parsed=18 failed=0" client-console.log versions/26.3/run/logs/latest.log 2>/dev/null; then
               PASS=1
               break
             fi
             if grep -Fq "[SCHEMATIC_CORPUS] FAIL_SUMMARY" client-console.log versions/26.3/run/logs/latest.log 2>/dev/null; then
-              echo "Schematic corpus parser reported failures"
+              echo "Litematica parser reported failures"
               cat versions/26.3/run/schematic-corpus-report.json || true
               tail -n 300 client-console.log || true
               cat versions/26.3/run/logs/latest.log || true
@@ -116,7 +122,7 @@ jobs:
           done
 
           if [ "$PASS" -ne 1 ]; then
-            echo "Timed out waiting for the 10-file parser result"
+            echo "Timed out waiting for the 18-file parser result"
             tail -n 300 client-console.log || true
             cat versions/26.3/run/logs/latest.log || true
             exit 1
@@ -127,24 +133,31 @@ jobs:
           from pathlib import Path
 
           report = json.loads(Path("versions/26.3/run/schematic-corpus-report.json").read_text())
-          assert report["expected"] == 10, report
-          assert report["found"] == 10, report
-          assert report["passed"] == 10, report
+          assert report["expected"] == 18, report
+          assert report["found"] == 18, report
+          assert report["passed"] == 18, report
           assert report["failed"] == 0, report
+          fluids = report["fluid_totals"]
           print(json.dumps(report, indent=2, ensure_ascii=False))
+          print(
+              "Fluid totals: "
+              f"water source={fluids['water_source']} flowing={fluids['water_flowing']} "
+              f"waterlogged={fluids['waterlogged_blocks']}; "
+              f"lava source={fluids['lava_source']} flowing={fluids['lava_flowing']}"
+          )
           PY
-          echo "PASS: all 10 pinned corpus files parsed in the real Minecraft 26.3 client"
+          echo "PASS: all 18 modern .litematic files loaded through Litematica in the real 26.3 client"
 
-      - name: Upload parser report and client logs
+      - name: Upload parser reports and client logs
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: mc263-schematic-corpus-report
+          name: mc263-modern-litematic-corpus-report
           path: |
             client-console.log
+            build/reports/mc263-schematic-corpus.json
             versions/26.3/run/logs/
             versions/26.3/run/crash-reports/
             versions/26.3/run/schematic-corpus-report.json
-            versions/26.3/run/schematics/corpus/download-report.json
           if-no-files-found: warn
           retention-days: 14
