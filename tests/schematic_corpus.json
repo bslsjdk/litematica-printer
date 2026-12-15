@@ -1,0 +1,126 @@
+{
+  "schema_version": 1,
+  "description": "Pinned, license-declared Minecraft schematic corpus for parser regression tests. Files are downloaded to CI runtime only; they are not redistributed in this repository.",
+  "assets": [
+    {
+      "id": "mcthings-chateau-fairmont",
+      "title": "Chateau Fairmont",
+      "format": "schematic",
+      "source_repo": "Voxelers/mcthings",
+      "source_commit": "7df7eba679864b31472e4da585e5273913f513e5",
+      "source_path": "tests/integration/schematics/chateau-fairmont.schematic",
+      "size_bytes": 29626,
+      "git_blob_sha1": "7d61413e1b81ba58b875860a7dc456c607405f5a",
+      "license": "Apache-2.0",
+      "attribution": "Voxelers / McThings contributors"
+    },
+    {
+      "id": "mcthings-house",
+      "title": "Obj House 6 Colours",
+      "format": "schematic",
+      "source_repo": "Voxelers/mcthings",
+      "source_commit": "7df7eba679864b31472e4da585e5273913f513e5",
+      "source_path": "tests/integration/schematics/obj_house6-colours.schematic",
+      "size_bytes": 1601,
+      "git_blob_sha1": "28fac12ebfb1e09ce33ac25fe3b64766fea87e8c",
+      "license": "Apache-2.0",
+      "attribution": "Voxelers / McThings contributors"
+    },
+    {
+      "id": "mcthings-sphinx",
+      "title": "Sphinx Statue",
+      "format": "schematic",
+      "source_repo": "Voxelers/mcthings",
+      "source_commit": "7df7eba679864b31472e4da585e5273913f513e5",
+      "source_path": "tests/integration/schematics/sphinx.schematic",
+      "size_bytes": 9734,
+      "git_blob_sha1": "5fc58588a0c9125782eb95b0e2a53bf9c691bbca",
+      "license": "Apache-2.0",
+      "attribution": "Voxelers / McThings contributors"
+    },
+    {
+      "id": "skyfarm-cactus",
+      "title": "Cactus Farm",
+      "format": "schem",
+      "source_repo": "erenemrearik/skyfarm",
+      "source_commit": "f37a6f3f45a4b3acf33dfcd194029dd92fd2b677",
+      "source_path": "schematics/cactus_farm.schem",
+      "size_bytes": 270,
+      "git_blob_sha1": "e2a3d1e4f1c1b805c9f603fb7d2162ea1d957f28",
+      "license": "CC0-1.0",
+      "attribution": "erenemrearik / skyfarm"
+    },
+    {
+      "id": "skyfarm-cobblestone-generator",
+      "title": "Cobblestone Generator",
+      "format": "schem",
+      "source_repo": "erenemrearik/skyfarm",
+      "source_commit": "f37a6f3f45a4b3acf33dfcd194029dd92fd2b677",
+      "source_path": "schematics/cobblestone_generator.schem",
+      "size_bytes": 307,
+      "git_blob_sha1": "bf4b93e3264ea08edeba536bf7c199aa8158035",
+      "license": "CC0-1.0",
+      "attribution": "erenemrearik / skyfarm"
+    },
+    {
+      "id": "skyfarm-cocoa-tower",
+      "title": "Cocoa Tower Module",
+      "format": "schem",
+      "source_repo": "erenemrearik/skyfarm",
+      "source_commit": "f37a6f3f45a4b3acf33dfcd194029dd92fd2b677",
+      "source_path": "schematics/cocoa_tower_module.schem",
+      "size_bytes": 271,
+      "git_blob_sha1": "a34ed38ca27949f0c4c6404935c7a3669f06a927",
+      "license": "CC0-1.0",
+      "attribution": "erenemrearik / skyfarm"
+    },
+    {
+      "id": "skyfarm-melon-pumpkin",
+      "title": "Melon and Pumpkin Farm",
+      "format": "schem",
+      "source_repo": "erenemrearik/skyfarm",
+      "source_commit": "f37a6f3f45a4b3acf33dfcd194029dd92fd2b677",
+      "source_path": "schematics/melon_pumpkin_farm.schem",
+      "size_bytes": 339,
+      "git_blob_sha1": "70c11b6b865a2cf576f749595fe7f18fe2a7370e",
+      "license": "CC0-1.0",
+      "attribution": "erenemrearik / skyfarm"
+    },
+    {
+      "id": "skyfarm-nether-wart",
+      "title": "Nether Wart Field",
+      "format": "schem",
+      "source_repo": "erenemrearik/skyfarm",
+      "source_commit": "f37a6f3f45a4b3acf33dfcd194029dd92fd2b677",
+      "source_path": "schematics/nether_wart_field.schem",
+      "size_bytes": 282,
+      "git_blob_sha1": "e41791dac606f3af86d99f2b7fbfb83b184b22e4",
+      "license": "CC0-1.0",
+      "attribution": "erenemrearik / skyfarm"
+    },
+    {
+      "id": "skyfarm-sugar-cane",
+      "title": "Sugar Cane Farm",
+      "format": "schem",
+      "source_repo": "erenemrearik/skyfarm",
+      "source_commit": "f37a6f3f45a4b3acf33dfcd194029dd92fd2b677",
+      "source_path": "schematics/sugar_cane_farm.schem",
+      "size_bytes": 305,
+      "git_blob_sha1": "05d38fedb5d7a3109b101f2a2f6ce43f736cf4a5",
+      "license": "CC0-1.0",
+      "attribution": "erenemrearik / skyfarm"
+    },
+    {
+      "id": "sofia-school-building",
+      "title": "National High School of Applied Arts, Sofia (2015)",
+      "format": "schem",
+      "source_repo": "ERGeorgiev/minecraft-schematics-world-structures",
+      "source_commit": "b3387000ee745d06bd54825340fcb24c98574826",
+      "source_path": "earth/bulgaria/sofia/natsionalna-gimnazia-za-prilojni-izkustva_2015.schem",
+      "size_bytes": 82047,
+      "git_blob_sha1": "22c590a252a0c6faace46767056054c2b46e0614",
+      "license": "MIT",
+      "attribution": "Eduard Georgiev"
+    }
+  ]
+}
