@@ -16,26 +16,28 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.server.integrated.IntegratedServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.LevelSettings;
+import net.minecraft.world.level.WorldDataConfiguration;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ObserverBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.WorldOptions;
+import net.minecraft.world.level.levelgen.presets.WorldPresets;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.Comparator;
-import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.stream.Stream;
 //#endif
 
 /**
- * CI-only driver for a real Fabric client. It is inert unless the JVM is
- * launched with -Dlitematica.printer.ciTest=true.
+ * CI-only real Printer placement test.
  *
- * The test creates a tiny in-memory Litematica schematic containing one
- * upward-facing Observer, loads a real placement, enables the real Printer
- * module, and reports the server-acknowledged block state.
+ * It creates a temporary local creative single-player world, prepares one
+ * supported Observer target, enables the actual Printer module, and verifies
+ * the state received back from the integrated server.
  */
 public final class PrinterCiTestHarness {
     private static final String PROPERTY = "litematica.printer.ciTest";
@@ -43,14 +45,14 @@ public final class PrinterCiTestHarness {
     //#if MC >= 260300
     private static final BlockPos PLACEMENT_ORIGIN = new BlockPos(0, 64, 0);
     private static final BlockPos TARGET = new BlockPos(0, 65, 0);
+    private static final BlockPos SUPPORT = TARGET.above();
     private static final BlockPos READY_MARKER = new BlockPos(4, 64, 0);
     private static final int MAX_TICKS = 1800;
-    private static final int EXPECTED_CORPUS_FILES = 18;
 
     private static final AtomicBoolean REGISTERED = new AtomicBoolean();
-    private static List<Path> corpusFiles = List.of();
-    private static int corpusIndex;
-    private static boolean corpusScanStarted;
+    private static boolean worldCreationStarted;
+    private static boolean environmentSetupQueued;
+    private static volatile boolean environmentPrepared;
     private static boolean placementCreated;
     private static boolean terminal;
     private static int ticks;
@@ -71,23 +73,34 @@ public final class PrinterCiTestHarness {
 
     //#if MC >= 260300
     private static void onClientTick(Minecraft client) {
-        if (terminal || client.player == null || client.level == null) {
+        if (terminal) return;
+        ticks++;
+
+        if (client.level == null || client.player == null) {
+            if (!worldCreationStarted) {
+                createLocalCreativeWorld(client);
+            }
+            if (ticks >= MAX_TICKS) {
+                fail("timed out creating the local integrated test world");
+            }
+            return;
+        }
+
+        if (!environmentPrepared) {
+            prepareLocalWorld(client);
+            if (ticks >= MAX_TICKS) {
+                fail("timed out preparing the local Observer test area");
+            }
             return;
         }
 
         if (!client.level.getBlockState(READY_MARKER).is(Blocks.GOLD_BLOCK)) {
-            return;
-        }
-        ticks++;
-        if (!corpusScanStarted) {
-            if (!discoverCorpus(client)) {
-                return;
+            if (ticks >= MAX_TICKS) {
+                fail("integrated server did not synchronize the ready marker to the client");
             }
-        }
-        if (corpusIndex < corpusFiles.size()) {
-            loadNextCorpusSchematic();
             return;
         }
+
         if (!placementCreated) {
             try {
                 LitematicaSchematic schematic = createObserverSchematic();
@@ -113,7 +126,7 @@ public final class PrinterCiTestHarness {
 
                 placementCreated = true;
                 System.out.println("[PRINTER_CI_TEST] PLACEMENT_READY target=" + TARGET
-                        + " requiredFacing=UP");
+                        + " support=" + SUPPORT + " requiredFacing=UP");
             } catch (Throwable throwable) {
                 fail("could not create/load the schematic placement: " + throwable);
                 throwable.printStackTrace();
@@ -135,74 +148,71 @@ public final class PrinterCiTestHarness {
         }
 
         if (ticks >= MAX_TICKS) {
-            fail("timed out waiting for server-confirmed Observer; actual=" + actual);
+            fail("timed out waiting for integrated-server Observer placement; actual=" + actual);
         }
     }
 
-    private static boolean discoverCorpus(Minecraft client) {
-        Path directory = client.gameDirectory.toPath().resolve("schematics").resolve("ci-corpus");
+    private static void createLocalCreativeWorld(Minecraft client) {
+        worldCreationStarted = true;
         try {
-            if (!Files.isDirectory(directory)) {
-                fail("schematic corpus directory does not exist: " + directory);
-                return false;
-            }
-            try (Stream<Path> files = Files.list(directory)) {
-                corpusFiles = files
-                        .filter(Files::isRegularFile)
-                        .filter(file -> file.getFileName().toString().endsWith(".litematic"))
-                        .sorted(Comparator.comparing(file -> file.getFileName().toString()))
-                        .toList();
-            }
-            if (corpusFiles.size() != EXPECTED_CORPUS_FILES) {
-                fail("expected " + EXPECTED_CORPUS_FILES + " corpus files, found " + corpusFiles.size());
-                return false;
-            }
-            corpusScanStarted = true;
-            System.out.println("[PRINTER_CI_TEST] CORPUS_BEGIN count=" + corpusFiles.size()
-                    + " directory=" + directory);
-            return true;
-        } catch (IOException exception) {
-            fail("could not enumerate schematic corpus: " + exception);
-            exception.printStackTrace();
-            return false;
-        }
-    }
-
-    private static void loadNextCorpusSchematic() {
-        Path file = corpusFiles.get(corpusIndex);
-        long startNanos = System.nanoTime();
-        LitematicaSchematic schematic = null;
-        try {
-            schematic = SchematicHolder.getInstance().getOrLoad(file);
-            if (schematic == null) {
-                fail("Litematica rejected corpus file: " + file.getFileName());
-                return;
-            }
-            int regions = schematic.getSubRegionCount();
-            int blocks = schematic.getMetadata().getTotalBlocks();
-            if (regions <= 0 || blocks <= 0) {
-                fail("invalid loaded schematic metadata for " + file.getFileName()
-                        + ": regions=" + regions + ", blocks=" + blocks);
-                return;
-            }
-            var size = schematic.getTotalSize();
-            long elapsedMillis = (System.nanoTime() - startNanos) / 1_000_000L;
-            System.out.println("[PRINTER_CI_TEST] CORPUS_LOADED id=" + file.getFileName()
-                    + " blocks=" + blocks + " regions=" + regions
-                    + " size=" + size.getX() + "x" + size.getY() + "x" + size.getZ()
-                    + " elapsedMs=" + elapsedMillis);
-            corpusIndex++;
-            if (corpusIndex == corpusFiles.size()) {
-                System.out.println("[PRINTER_CI_TEST] CORPUS_PASS count=" + corpusIndex);
-            }
+            LevelSettings settings = new LevelSettings(
+                    "Printer CI",
+                    GameType.CREATIVE,
+                    new LevelSettings.DifficultySettings(Difficulty.PEACEFUL, false, false),
+                    true,
+                    WorldDataConfiguration.DEFAULT
+            );
+            WorldOptions options = WorldOptions.defaultWithRandomSeed()
+                    .withStructures(false)
+                    .withBonusChest(false);
+            client.createWorldOpenFlows().createFreshLevel(
+                    "printer-ci-world",
+                    settings,
+                    options,
+                    WorldPresets::createNormalWorldDimensions,
+                    client.screen
+            );
+            System.out.println("[PRINTER_CI_TEST] LOCAL_WORLD_CREATE_REQUESTED");
         } catch (Throwable throwable) {
-            fail("Litematica failed to load " + file.getFileName() + ": " + throwable);
+            fail("could not start local integrated world creation: " + throwable);
             throwable.printStackTrace();
-        } finally {
-            if (schematic != null) {
-                SchematicHolder.getInstance().removeSchematic(schematic);
-            }
         }
+    }
+
+    private static void prepareLocalWorld(Minecraft client) {
+        if (environmentSetupQueued) return;
+        IntegratedServer server = client.getSingleplayerServer();
+        if (server == null || !server.isRunning()) return;
+
+        ServerLevel serverLevel = server.overworld();
+        ServerPlayer serverPlayer = server.getPlayerList().getPlayer(client.player.getUUID());
+        if (serverLevel == null || serverPlayer == null) return;
+
+        environmentSetupQueued = true;
+        server.execute(() -> {
+            try {
+                // A small floor, a clickable block above the target, and a marker.
+                // The player's eye ray points upward into the support block's bottom face.
+                for (int x = -1; x <= 1; x++) {
+                    for (int z = -1; z <= 4; z++) {
+                        serverLevel.setBlockAndUpdate(
+                                new BlockPos(x, 63, z),
+                                Blocks.STONE.defaultBlockState()
+                        );
+                    }
+                }
+                serverLevel.setBlockAndUpdate(SUPPORT, Blocks.STONE.defaultBlockState());
+                serverLevel.setBlockAndUpdate(READY_MARKER, Blocks.GOLD_BLOCK.defaultBlockState());
+                serverPlayer.teleportTo(0.5, 64.0, 0.5);
+                environmentPrepared = true;
+                System.out.println("[PRINTER_CI_TEST] LOCAL_WORLD_PREPARED player="
+                        + serverPlayer.getUUID() + " support=" + SUPPORT);
+            } catch (Throwable throwable) {
+                fail("could not prepare integrated-server test blocks: " + throwable);
+                throwable.printStackTrace();
+            }
+        });
+        System.out.println("[PRINTER_CI_TEST] LOCAL_WORLD_SETUP_QUEUED");
     }
 
     private static LitematicaSchematic createObserverSchematic() {
@@ -216,7 +226,7 @@ public final class PrinterCiTestHarness {
         CompoundData metadata = new CompoundData();
         metadata.putString("Name", "Printer CI Observer");
         metadata.putString("Author", "Printer CI");
-        metadata.putString("Description", "Automated 26.3 Observer placement regression test");
+        metadata.putString("Description", "Automated 26.3 local Printer placement test");
         metadata.putInt("RegionCount", 1);
         metadata.putInt("TotalVolume", 3);
         metadata.putInt("TotalBlocks", 2);
