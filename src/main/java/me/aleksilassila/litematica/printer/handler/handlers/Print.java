@@ -162,6 +162,10 @@ public class Print extends Module {
         Action action = guide.getAction(ctx);
         if (action == null) {
             if (CI_DIAGNOSTICS) diagNoAction++;
+            // Flowing fluids and temporarily unplaceable targets have no direct
+            // click action. Back off so one such position cannot consume every
+            // per-tick execution slot while later candidates wait in the queue.
+            setCooldown(blockPos, Math.max(1, ConfigUtils.getPlaceCooldown()));
             return false;
         }
         this.action = action;
@@ -182,9 +186,9 @@ public class Print extends Module {
         ensureWaterStageIndexScope();
         BlockState required = LitematicaUtils.getBlockState(pos);
 
-        // Do not let deliberately skipped targets keep the structural barrier
-        // closed forever. This includes the non-destructive fluid-only CI controls.
-        if (isExcludedFromConstructionStages(required)) return 7;
+        // Deliberately skipped targets must not consume execution slots ahead
+        // of real construction work. Keep them at the end of the queue.
+        if (isExcludedFromConstructionStages(required)) return 99;
 
         if (required.getBlock() instanceof LiquidBlock) {
             var fluid = required.getFluidState();
@@ -205,7 +209,7 @@ public class Print extends Module {
         if (waterEnvironment) {
             boolean skippedByWaterConfig = Configs.Print.SKIP_WATERLOGGED_BLOCK.getBooleanValue()
                     && (BlockUtils.needsWater(required) || BlockUtils.isLiveCoral(required));
-            if (skippedByWaterConfig) return 7;
+            if (skippedByWaterConfig) return 99;
 
             registerWaterStageTarget(pos);
             if (waterlogged) {
@@ -360,6 +364,9 @@ public class Print extends Module {
                 diagNoValidSide++;
                 recordNoSideDiagnostic(blockPos, action);
             }
+            // No support face is available yet. Retry later, but let other
+            // positions consume this tick's execution budget first.
+            setCooldown(blockPos, Math.max(1, ConfigUtils.getPlaceCooldown()));
             addHighlight(blockPos, HighlightType.FAILED);
             return;
         }
