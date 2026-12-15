@@ -45,19 +45,26 @@ jobs:
       - name: Install virtual display and software OpenGL
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb x11-utils mesa-utils libgl1-mesa-dri libglx-mesa0
+          sudo apt-get install -y xvfb x11-utils mesa-utils libgl1-mesa-dri libglx-mesa0 mesa-vulkan-drivers vulkan-tools
 
-      - name: Verify software GLX is available
+      - name: Verify software Vulkan is available
         run: |
+          LVP_ICD="$(find /usr/share/vulkan/icd.d -maxdepth 1 -name 'lvp_icd*.json' -print -quit)"
+          test -n "$LVP_ICD"
+          echo "Using Vulkan ICD: $LVP_ICD"
           xvfb-run -a -s "-screen 0 1280x720x24 +extension GLX +render -noreset" \
-            env LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe glxinfo -B
+            env SDL_VIDEO_FORCE_EGL=1 VK_ICD_FILENAMES="$LVP_ICD" VK_DRIVER_FILES="$LVP_ICD" \
+            vulkaninfo --summary
 
       - name: Launch Fabric client with the actual 26.3 mod set
         shell: bash
         run: |
           set +e
+          LVP_ICD="$(find /usr/share/vulkan/icd.d -maxdepth 1 -name 'lvp_icd*.json' -print -quit)"
+          test -n "$LVP_ICD"
           xvfb-run -a -s "-screen 0 1280x720x24 +extension GLX +render -noreset" \
-            env LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
+            env SDL_VIDEO_FORCE_EGL=1 LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
+            VK_ICD_FILENAMES="$LVP_ICD" VK_DRIVER_FILES="$LVP_ICD" \
             timeout --signal=TERM --kill-after=15s 150s \
             ./gradlew :26.3:runClient --no-daemon --stacktrace
           status=$?
@@ -83,7 +90,7 @@ jobs:
           grep -Eqi "litematica-printer" "$LOG"
           grep -Eqi "litematica" "$LOG"
           grep -Eqi "malilib" "$LOG"
-          if grep -Eqi "Mixin apply failed|Could not execute entrypoint|Exception in thread|FATAL|Failed to create backend OpenGL" "$LOG"; then
+          if grep -Eqi "Mixin apply failed|Could not execute entrypoint|Exception in thread|FATAL|Failed to create backend Vulkan" "$LOG"; then
             echo "Client log contains a fatal startup error"
             exit 1
           fi
