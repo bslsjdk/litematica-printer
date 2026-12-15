@@ -99,17 +99,6 @@ public class Print extends Module {
         BlockState required = schematic.getBlockState(blockPos);
         BlockState current = level.getBlockState(blockPos);
 
-        //#if MC >= 260300
-        // A powered schematic lever is both a placement candidate and a redstone
-        // command. Keep it out of the execution path until the complete transformed
-        // placement (not merely the current player-range scan) is built.
-        // TNT must not enter a live redstone circuit until its support, the fluid
-        // chamber, the piston/observer assembly and storage are already present.
-        // The full transformed placement is checked, not the player's range box.
-        if (required.is(Blocks.TNT) && !isTntConstructionReady(blockPos)) {
-            return false;
-        }
-        //#endif
 
         // Lava is the final construction phase. Keep it blocked until every
         // waterlogged/water-environment/source/flow target seen in the scan
