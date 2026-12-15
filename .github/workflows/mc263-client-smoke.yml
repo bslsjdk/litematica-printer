@@ -26,7 +26,7 @@ jobs:
   client:
     name: Launch real Fabric 26.3 development client
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     env:
       GH_USERNAME: ${{ github.repository_owner }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -65,17 +65,22 @@ jobs:
           xvfb-run -a -s "-screen 0 1280x720x24 +extension GLX +render -noreset" \
             env SDL_VIDEO_FORCE_EGL=1 LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
             VK_ICD_FILENAMES="$LVP_ICD" VK_DRIVER_FILES="$LVP_ICD" \
-            timeout --signal=TERM --kill-after=15s 150s \
-            ./gradlew :26.3:runClient --no-daemon --stacktrace
+            timeout --signal=TERM --kill-after=20s 360s \
+            ./gradlew :26.3:runClient --no-daemon --stacktrace > client-console.log 2>&1
           status=$?
           set -e
 
-          # A timeout is expected: the game should remain at its title screen
-          # until CI stops it. Any earlier exit is a launch failure.
+          # The timeout is only acceptable after Minecraft itself has started.
           if [ "$status" -ne 124 ]; then
-            echo "Client exited unexpectedly with status $status"
+            echo "Client process exited unexpectedly with status $status"
+            tail -n 300 client-console.log || true
             exit 1
           fi
+          grep -Eqi "Loading Minecraft 26\\.3" client-console.log || {
+            echo "Gradle was stopped before Fabric reported Minecraft startup"
+            tail -n 300 client-console.log
+            exit 1
+          }
 
       - name: Assert that Minecraft, Fabric, Litematica and Printer initialized
         run: |
@@ -83,10 +88,11 @@ jobs:
           if [ ! -f "$LOG" ]; then
             find . -path '*/logs/latest.log' -print
             echo "Minecraft client log was not created"
+            tail -n 300 client-console.log || true
             exit 1
           fi
           cat "$LOG"
-          grep -Eqi "Loading Minecraft 26\.3" "$LOG"
+          grep -Eqi "Loading Minecraft 26\\.3" "$LOG"
           grep -Eqi "litematica-printer" "$LOG"
           grep -Eqi "litematica" "$LOG"
           grep -Eqi "malilib" "$LOG"
