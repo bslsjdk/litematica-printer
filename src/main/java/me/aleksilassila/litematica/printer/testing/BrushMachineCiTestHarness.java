@@ -304,7 +304,7 @@ public final class BrushMachineCiTestHarness {
                 || !levers.get(0).required().getValue(LeverBlock.POWERED)) {
             throw new IllegalStateException("fixture must contain exactly one initially powered target lever: " + levers);
         }
-        leverPos = levers.getFirst().pos();
+        leverPos = levers.get(0).pos();
         marker = new BlockPos(maxX + 3, minY, maxZ + 3);
         placementCreated = true;
 
