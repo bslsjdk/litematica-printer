@@ -85,7 +85,7 @@ public final class PrinterCiTestHarness {
                 Configs.Print.SAFELY_OBSERVER.setBooleanValue(true);
                 Configs.Print.ENABLED.setBooleanValue(true);
                 Configs.Print.PRINT_ICE_FOR_WATER.setBooleanValue(false);
-                Configs.Placement.PLACE_IN_AIR.setBooleanValue(false);
+                Configs.Print.PLACE_IN_AIR.setBooleanValue(false);
                 Configs.Placement.PRINT_USE_PACKET.setBooleanValue(false);
                 Configs.Placement.PLACE_INTERVAL.setIntegerValue(1);
                 Configs.Placement.PLACE_BLOCKS_PER_TICK.setIntegerValue(1);
