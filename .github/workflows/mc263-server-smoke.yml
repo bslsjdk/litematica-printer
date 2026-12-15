@@ -26,6 +26,7 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 concurrency:
   group: mc263-server-smoke-${{ github.ref }}
@@ -36,6 +37,9 @@ jobs:
     name: Build the 26.3 client mod
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    env:
+      GH_USERNAME: ${{ github.repository_owner }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
