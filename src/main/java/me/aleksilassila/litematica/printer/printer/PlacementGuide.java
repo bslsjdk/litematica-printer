@@ -55,21 +55,25 @@ public class PlacementGuide {
         BlockMatchingType state = BlockMatchingType.get(ctx);
         if (state == BlockMatchingType.CORRECT) return null;
 
-        // A waterlogged block must be placed into water. Placing its item into air
-        // first creates a dry block whose WATERLOGGED property cannot be corrected
-        // by an ordinary placement action. Stage a source at the target position,
-        // then treat that source as the replaceable fluid cell for the block item.
+        // Waterlogged blocks do not need a source placed in the empty target cell.
+        // Place the block normally first, then empty a water bucket directly onto
+        // that dry block. In 26.3, waterloggable blocks implement
+        // LiquidBlockContainer, so BucketItem fills the block in place without
+        // requiring a neighboring support face. This also works for isolated leaves.
         // Respect the explicit skip-waterlogged setting.
         boolean waterloggedTarget = BlockUtils.isWaterlogged(ctx.requiredState)
                 && !Configs.Print.SKIP_WATERLOGGED_BLOCK.getBooleanValue();
+        if (waterloggedTarget
+                && ctx.currentState.getBlock() == ctx.requiredState.getBlock()
+                && ctx.currentState.hasProperty(BlockStateProperties.WATERLOGGED)
+                && !ctx.currentState.getValue(BlockStateProperties.WATERLOGGED)
+                && ctx.currentState.getBlock() instanceof LiquidBlockContainer) {
+            return new ClickAction()
+                    .setItem(Items.WATER_BUCKET)
+                    .setSides(Direction.UP);
+        }
         if (waterloggedTarget && ctx.currentState.getFluidState().is(Fluids.WATER)) {
             state = BlockMatchingType.MISSING_BLOCK;
-        } else if (waterloggedTarget
-                && state == BlockMatchingType.MISSING_BLOCK
-                && ctx.currentState.isAir()) {
-            return new Action()
-                    .setItem(Items.WATER_BUCKET)
-                    .setRequiresSupport();
         }
         // canSurvive 只阻拦放置（MISSING），不阻拦破坏（ERROR_BLOCK 走 BREAK_WRONG_BLOCK）
         if (state == BlockMatchingType.MISSING_BLOCK && !ctx.requiredState.canSurvive(ctx.level, ctx.blockPos)) return null;
