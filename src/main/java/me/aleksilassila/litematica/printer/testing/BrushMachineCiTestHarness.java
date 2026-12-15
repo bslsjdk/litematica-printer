@@ -29,6 +29,10 @@ import net.minecraft.world.level.WorldDataConfiguration;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LeverBlock;
 import net.minecraft.world.level.block.piston.PistonBaseBlock;
+//#if MC < 260300
+import net.minecraft.world.flag.FeatureFlags;
+import net.minecraft.world.level.gamerules.GameRules;
+//#endif
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.levelgen.WorldOptions;
@@ -219,9 +223,17 @@ public final class BrushMachineCiTestHarness {
             LevelSettings settings = new LevelSettings(
                     "Brush Machine CI",
                     GameType.CREATIVE,
+                    //#if MC >= 260300
                     new LevelSettings.DifficultySettings(Difficulty.PEACEFUL, false, false),
                     true,
                     WorldDataConfiguration.DEFAULT
+                    //#else
+                    //$ false,
+                    //$ Difficulty.PEACEFUL,
+                    //$ true,
+                    //$ new GameRules(FeatureFlags.DEFAULT_FLAGS),
+                    //$ WorldDataConfiguration.DEFAULT
+                    //#endif
             );
             WorldOptions options = WorldOptions.defaultWithRandomSeed()
                     .withStructures(false)
