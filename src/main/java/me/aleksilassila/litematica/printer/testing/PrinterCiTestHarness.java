@@ -60,6 +60,8 @@ public final class PrinterCiTestHarness {
     private static volatile boolean environmentPrepared;
     private static boolean placementCreated;
     private static boolean terminal;
+    private static boolean serverObserverSeen;
+    private static int clientSyncTicks;
     private static int ticks;
     //#endif
 
@@ -154,15 +156,28 @@ public final class PrinterCiTestHarness {
             Direction serverFacing = serverActual.getValue(ObserverBlock.FACING);
             Direction clientFacing = clientActual.is(Blocks.OBSERVER)
                     ? clientActual.getValue(ObserverBlock.FACING) : null;
-            System.out.println("[PRINTER_CI_TEST] SERVER_OBSERVER facing=" + serverFacing
-                    + " clientFacing=" + clientFacing + " target=" + TARGET);
-            if (serverFacing == Direction.UP) {
-                terminal = true;
-                Configs.Core.WORK_SWITCH.setBooleanValue(false);
-                System.out.println("[PRINTER_CI_TEST] PASS_OBSERVER facing=up target=" + TARGET);
-            } else {
+            if (serverFacing != Direction.UP) {
                 fail("integrated server confirmed observer facing=" + serverFacing
                         + ", expected=UP; clientFacing=" + clientFacing);
+                return;
+            }
+
+            if (!serverObserverSeen) {
+                serverObserverSeen = true;
+                System.out.println("[PRINTER_CI_TEST] SERVER_OBSERVER facing=up"
+                        + " initialClientFacing=" + clientFacing + " target=" + TARGET);
+            }
+
+            // Local prediction can briefly disagree with the integrated server.
+            // Require the client level to converge before considering placement complete.
+            if (clientFacing == Direction.UP) {
+                terminal = true;
+                Configs.Core.WORK_SWITCH.setBooleanValue(false);
+                System.out.println("[PRINTER_CI_TEST] PASS_OBSERVER"
+                        + " serverFacing=up clientFacing=up target=" + TARGET);
+            } else if (++clientSyncTicks >= 40) {
+                fail("server confirmed observer facing=UP but client state did not converge"
+                        + " within 40 ticks; clientFacing=" + clientFacing);
             }
             return;
         }
