@@ -39,6 +39,20 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 public abstract class Module extends ConfigUtils implements ScanTarget {
+    private static final boolean CI_DIAGNOSTICS = Boolean.getBoolean("litematica.printer.ciDiagnostics");
+    private long diagPolled;
+    private long diagWorkspaceRejected;
+    private long diagCooldownRejected;
+    private long diagSelectionRejected;
+    private long diagRangeRejected;
+    private long diagCanProcessRejected;
+    private long diagAlreadyCorrect;
+    private long diagExecutionAttempts;
+    private long diagQueueEmpty;
+    private long diagTimeLimitExit;
+    private long diagLookWaitExit;
+    private long diagSkipExit;
+    private long diagLastReportTick;
     private static final ScheduledExecutorService TIMEOUT_SCHEDULER =
             Executors.newSingleThreadScheduledExecutor(r -> {
                 Thread t = new Thread(r, "Printer-TimeoutGuard");
@@ -212,6 +226,7 @@ public abstract class Module extends ConfigUtils implements ScanTarget {
                 waitingPos = null;
                 scanState = ScanState.RUNNING;
                 if (pos != null && isPosInWorkspace(pos) && needsWork(pos)) {
+                    if (diagnosticsEnabled()) diagExecutionAttempts++;
                     executeCandidate(pos, skipIteration);
                     execCount++;
                     if (maxExecs > 0 && execCount >= maxExecs) return;
@@ -220,23 +235,40 @@ public abstract class Module extends ConfigUtils implements ScanTarget {
             }
 
             while (true) {
-                if (timeLimitExceeded.get() || QuickShulkerUtils.isOpenHandler()) return;
-                if (skipIteration.get() || ActionManager.INSTANCE.needWaitModifyLook) return;
+                if (timeLimitExceeded.get()) {
+                    if (diagnosticsEnabled()) diagTimeLimitExit++;
+                    return;
+                }
+                if (QuickShulkerUtils.isOpenHandler()) return;
+                if (skipIteration.get()) {
+                    if (diagnosticsEnabled()) diagSkipExit++;
+                    return;
+                }
+                if (ActionManager.INSTANCE.needWaitModifyLook) {
+                    if (diagnosticsEnabled()) diagLookWaitExit++;
+                    return;
+                }
                 if (++examined > MAX_CANDIDATE_CHECKS_PER_TICK) return;
 
                 // 消费后台搜索线程产出的候选位置
                 BlockPos pos = SearchScheduler.INSTANCE.poll(id);
                 if (pos == null) {
+                    if (diagnosticsEnabled()) diagQueueEmpty++;
                     currentCycleItem = null; // 一轮扫描耗尽，重置方块分类
                     return;
                 }
+                if (diagnosticsEnabled()) diagPolled++;
 
-                if (needsAreaCheck() && !isPosInWorkspace(pos)) continue;
+                if (needsAreaCheck() && !isPosInWorkspace(pos)) {
+                    if (diagnosticsEnabled()) diagWorkspaceRejected++;
+                    continue;
+                }
 
                 boolean executed = false;
                 if (needsWork(pos)) {
                     // 按方块分类：一轮扫描仅处理一种方块类型（可选开关）
                     if (!Configs.Core.CLASSIFY_BY_BLOCK.getBooleanValue() || isCycleItemMatch(pos)) {
+                        if (diagnosticsEnabled()) diagExecutionAttempts++;
                         executeCandidate(pos, skipIteration);
                         executed = true;
                         if (maxExecs > 0 && ++execCount >= maxExecs) return;
@@ -251,7 +283,51 @@ public abstract class Module extends ConfigUtils implements ScanTarget {
         } finally {
             if (timeoutTask != null) timeoutTask.cancel(false);
             timeLimitExceeded.set(false);
+            emitCiDiagnostics();
         }
+    }
+
+    private boolean diagnosticsEnabled() {
+        return CI_DIAGNOSTICS && "print".equals(id);
+    }
+
+    private void emitCiDiagnostics() {
+        if (!diagnosticsEnabled()) return;
+        long tick = ModuleManager.getCurrentHandlerTime();
+        if (tick - diagLastReportTick < 200) return;
+        diagLastReportTick = tick;
+        SearchScheduler.ScanDiagnostics scan = SearchScheduler.INSTANCE.getDiagnostics(id);
+        ActionManager actions = ActionManager.INSTANCE;
+        System.out.println("[PRINTER_CI_DIAG] tick=" + tick
+                + " state=" + scanState
+                + " polled=" + diagPolled
+                + " workspaceReject=" + diagWorkspaceRejected
+                + " cooldownReject=" + diagCooldownRejected
+                + " selectionReject=" + diagSelectionRejected
+                + " rangeReject=" + diagRangeRejected
+                + " canProcessReject=" + diagCanProcessRejected
+                + " alreadyCorrect=" + diagAlreadyCorrect
+                + " executeAttempts=" + diagExecutionAttempts
+                + " queueEmptyTicks=" + diagQueueEmpty
+                + " timeLimitExits=" + diagTimeLimitExit
+                + " lookWaitExits=" + diagLookWaitExit
+                + " skipExits=" + diagSkipExit
+                + " waitingPos=" + waitingPos
+                + " actionTarget=" + actions.target
+                + " actionNeedLook=" + actions.needWaitModifyLook
+                + " scan=" + scan);
+        diagPolled = 0;
+        diagWorkspaceRejected = 0;
+        diagCooldownRejected = 0;
+        diagSelectionRejected = 0;
+        diagRangeRejected = 0;
+        diagCanProcessRejected = 0;
+        diagAlreadyCorrect = 0;
+        diagExecutionAttempts = 0;
+        diagQueueEmpty = 0;
+        diagTimeLimitExit = 0;
+        diagLookWaitExit = 0;
+        diagSkipExit = 0;
     }
 
     private boolean isCycleItemMatch(BlockPos pos) {
@@ -288,11 +364,27 @@ public abstract class Module extends ConfigUtils implements ScanTarget {
     }
 
     private boolean needsWork(BlockPos pos) {
-        return !isOnCooldown(pos)
-                && isPosInConfiguredSelection(pos)
-                && PlayerUtils.canInteracted(pos)
-                && canProcessPos(pos)
-                && !isCorrectBlock(pos);
+        if (isOnCooldown(pos)) {
+            if (diagnosticsEnabled()) diagCooldownRejected++;
+            return false;
+        }
+        if (!isPosInConfiguredSelection(pos)) {
+            if (diagnosticsEnabled()) diagSelectionRejected++;
+            return false;
+        }
+        if (!PlayerUtils.canInteracted(pos)) {
+            if (diagnosticsEnabled()) diagRangeRejected++;
+            return false;
+        }
+        if (!canProcessPos(pos)) {
+            if (diagnosticsEnabled()) diagCanProcessRejected++;
+            return false;
+        }
+        if (isCorrectBlock(pos)) {
+            if (diagnosticsEnabled()) diagAlreadyCorrect++;
+            return false;
+        }
+        return true;
     }
 
     private boolean isPosInWorkspace(BlockPos pos) {
