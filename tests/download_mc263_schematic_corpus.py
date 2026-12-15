@@ -266,7 +266,11 @@ def analyse_schematic(path: Path, asset: dict[str, Any]) -> dict[str, Any]:
     waterlogged_blocks = 0
     total_observers = 0
     total_water = 0
+    total_water_source = 0
+    total_water_flowing = 0
     total_lava = 0
+    total_lava_source = 0
+    total_lava_flowing = 0
     total_trapdoors = 0
     total_leaves = 0
     total_hoppers = 0
@@ -308,10 +312,25 @@ def analyse_schematic(path: Path, asset: dict[str, Any]) -> dict[str, Any]:
             aggregate[name] = aggregate.get(name, 0) + count
             if name not in ("minecraft:air", "minecraft:cave_air", "minecraft:void_air"):
                 total_non_air += count
+            fluid_level_raw = properties[palette_id].get("level", "0")
+            try:
+                fluid_level = int(fluid_level_raw)
+            except (TypeError, ValueError):
+                raise CorpusError(
+                    f"invalid liquid level for {name}: {fluid_level_raw!r}"
+                )
             if name == "minecraft:water":
                 total_water += count
-            if name == "minecraft:lava":
+                if fluid_level == 0:
+                    total_water_source += count
+                else:
+                    total_water_flowing += count
+            elif name == "minecraft:lava":
                 total_lava += count
+                if fluid_level == 0:
+                    total_lava_source += count
+                else:
+                    total_lava_flowing += count
             if name == "minecraft:observer":
                 total_observers += count
             if name.endswith("_trapdoor"):
@@ -393,7 +412,11 @@ def analyse_schematic(path: Path, asset: dict[str, Any]) -> dict[str, Any]:
         "stored_long_words": storage_words,
         "features": {
             "water_blocks": total_water,
+            "water_source": total_water_source,
+            "water_flowing": total_water_flowing,
             "lava_blocks": total_lava,
+            "lava_source": total_lava_source,
+            "lava_flowing": total_lava_flowing,
             "waterlogged_blocks": waterlogged_blocks,
             "observer_blocks": total_observers,
             "trapdoors": total_trapdoors,
@@ -455,7 +478,9 @@ def main() -> int:
                 "[corpus] PASS "
                 f"id={asset_id} blocks={result['actual_non_air_blocks']} "
                 f"regions={result['actual_region_count']} palette={result['actual_palette_types']} "
-                f"water={features['water_blocks']} waterlogged={features['waterlogged_blocks']} "
+                f"water_source={features['water_source']} water_flowing={features['water_flowing']} "
+                f"waterlogged={features['waterlogged_blocks']} "
+                f"lava_source={features['lava_source']} lava_flowing={features['lava_flowing']} "
                 f"observers={features['observer_blocks']}",
                 flush=True,
             )
