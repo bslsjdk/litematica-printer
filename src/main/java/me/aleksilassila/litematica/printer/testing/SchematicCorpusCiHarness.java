@@ -6,7 +6,10 @@ import fi.dy.masa.litematica.schematic.LitematicaSchematic;
 import fi.dy.masa.litematica.schematic.container.LitematicaBlockStateContainer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.client.Minecraft;
+import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.Vec3i;
+import net.minecraft.core.registries.BuiltInRegistries;
+import fi.dy.masa.litematica.world.SchematicWorldHandler;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LiquidBlock;
@@ -53,6 +56,12 @@ public final class SchematicCorpusCiHarness {
     }
 
     private static void run(Minecraft client) {
+        // Litematica resolves palette block identifiers through this registry access.
+        // In a title-screen-only CI client no world has installed it yet, so seed
+        // the access from Minecraft's bootstrapped static registries.
+        SchematicWorldHandler.INSTANCE.setDynamicRegistryManager(
+                RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY));
+
         Path directory = client.gameDirectory.toPath()
                 .resolve("schematics")
                 .resolve("ci-corpus");
