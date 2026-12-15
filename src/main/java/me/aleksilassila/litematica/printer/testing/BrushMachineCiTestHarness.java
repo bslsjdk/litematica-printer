@@ -230,15 +230,15 @@ public final class BrushMachineCiTestHarness {
                     "Brush Machine CI",
                     GameType.CREATIVE,
                     //#if MC >= 260300
-                    new LevelSettings.DifficultySettings(Difficulty.PEACEFUL, false, false),
-                    true,
-                    WorldDataConfiguration.DEFAULT
+                    //$$ new LevelSettings.DifficultySettings(Difficulty.PEACEFUL, false, false),
+                    //$$ true,
+                    //$$ WorldDataConfiguration.DEFAULT
                     //#else
-                    //$ false,
-                    //$ Difficulty.PEACEFUL,
-                    //$ true,
-                    //$ new GameRules(FeatureFlags.DEFAULT_FLAGS),
-                    //$ WorldDataConfiguration.DEFAULT
+                    false,
+                    Difficulty.PEACEFUL,
+                    true,
+                    new GameRules(FeatureFlags.DEFAULT_FLAGS),
+                    WorldDataConfiguration.DEFAULT
                     //#endif
             );
             WorldOptions options = WorldOptions.defaultWithRandomSeed()
