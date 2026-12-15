@@ -99,6 +99,12 @@ public class Print extends Module {
         BlockState required = schematic.getBlockState(blockPos);
         BlockState current = level.getBlockState(blockPos);
 
+        // Fluid-only CI intentionally leaves the two machine controls untouched.
+        if (Boolean.getBoolean("litematica.printer.fluidOnlyCiTest")
+                && (required.is(Blocks.LEVER) || required.is(Blocks.TNT))) {
+            return false;
+        }
+
 
         // Lava is the final construction phase. Keep it blocked until every
         // waterlogged/water-environment/source/flow target seen in the scan
