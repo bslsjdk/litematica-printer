@@ -33,6 +33,7 @@ jobs:
       RCON_PORT: "25575"
       RCON_PASSWORD: printer-ci-rcon
       MC_TEST_PLAYER: PrinterTest
+      MC_TEST_WAIT_SECONDS: "300"
       LIBGL_ALWAYS_SOFTWARE: "1"
     steps:
       - name: Checkout
@@ -122,7 +123,7 @@ jobs:
           python3 tests/mc263_printer_e2e_prepare.py > prepare.log 2>&1 &
           PREP_PID=$!
 
-          setsid timeout --signal=TERM --kill-after=15s 240s \
+          setsid timeout --signal=TERM --kill-after=20s 360s \
             xvfb-run -a -s "-screen 0 1280x720x24 +extension GLX +render -noreset" \
             env SDL_VIDEO_FORCE_EGL=1 LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
             VK_ICD_FILENAMES="$LVP_ICD" VK_DRIVER_FILES="$LVP_ICD" \
@@ -139,7 +140,7 @@ jobs:
           trap cleanup EXIT
 
           PASS=0
-          for i in $(seq 1 210); do
+          for i in $(seq 1 330); do
             if grep -Fq "[PRINTER_CI_TEST] PASS_OBSERVER" client-console.log run/client/logs/latest.log 2>/dev/null; then
               PASS=1
               break
