@@ -26,6 +26,7 @@ import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 
 public class Print extends Module {
@@ -61,6 +62,14 @@ public class Print extends Module {
     private static final int WAIT_ACK_GRACE_TICKS = 10;
     private int watingForWaterTicks;
 
+    // Index of water-related schematic targets found by the completed background scan.
+    // It persists across rounds so lava cannot overtake an unresolved water position.
+    private final Set<BlockPos> waterStageTargets = ConcurrentHashMap.newKeySet();
+    private volatile PrinterBox waterStageIndexBox;
+    private volatile WorldSchematic waterStageIndexSchematic;
+    private volatile long waterStageReadinessTick = Long.MIN_VALUE;
+    private volatile boolean waterStageReady;
+
     public Print() {
         super(NAME, Configs.Print.ENABLED, Configs.Print.PRINT_SELECTION_TYPE, true);
         this.guide = new PlacementGuide(client);
@@ -84,6 +93,15 @@ public class Print extends Module {
 
         BlockState required = schematic.getBlockState(blockPos);
         BlockState current = level.getBlockState(blockPos);
+
+        // Lava is the final construction phase. Keep it blocked until every
+        // waterlogged/water-environment/source/flow target seen in the scan
+        // has reached its exact schematic state in the live world.
+        if (required.getBlock() instanceof LiquidBlock
+                && required.getFluidState().getType() == Fluids.LAVA
+                && !areWaterStageTargetsReady()) {
+            return false;
+        }
 
         // 如果原理图为空气且不破坏多余方块，则无法处理
         if (required.isAir()) {
@@ -129,19 +147,64 @@ public class Print extends Module {
 
     @Override
     public int getCandidatePriority(BlockPos pos) {
+        ensureWaterStageIndexScope();
         BlockState required = LitematicaUtils.getBlockState(pos);
         if (required.getBlock() instanceof LiquidBlock) {
             var fluid = required.getFluidState();
-            if (fluid.getType() == Fluids.WATER) return fluid.isSource() ? 2 : 3;
+            if (fluid.getType() == Fluids.WATER) {
+                waterStageTargets.add(pos.immutable());
+                return fluid.isSource() ? 2 : 3;
+            }
             if (fluid.getType() == Fluids.LAVA) return fluid.isSource() ? 4 : 5;
             return 5;
         }
-        // Waterlogged blocks and plants that require a water environment are placed
-        // after ordinary/redstone blocks because their source water can spread.
-        if (BlockUtils.isWaterlogged(required) || BlockUtils.needsWater(required)) {
+        // Waterlogged blocks and blocks that require a water environment are
+        // indexed separately: a waterlogged block contains source water itself,
+        // and its neighbor-update behavior may propagate that water.
+        boolean waterEnvironment = BlockUtils.isWaterlogged(required) || BlockUtils.needsWater(required);
+        if (waterEnvironment) {
+            if (!(Configs.Print.SKIP_WATERLOGGED_BLOCK.getBooleanValue()
+                    && BlockUtils.isWaterlogged(required))) {
+                waterStageTargets.add(pos.immutable());
+            }
             return 1;
         }
         return 0;
+    }
+
+    private void ensureWaterStageIndexScope() {
+        PrinterBox currentBox = box == null ? null : box.get();
+        WorldSchematic schematic = SchematicWorldHandler.getSchematicWorld();
+        if (currentBox == null || schematic == null) return;
+        if (currentBox.equals(waterStageIndexBox) && schematic == waterStageIndexSchematic) return;
+
+        synchronized (this) {
+            if (currentBox.equals(waterStageIndexBox) && schematic == waterStageIndexSchematic) return;
+            waterStageIndexBox = currentBox;
+            waterStageIndexSchematic = schematic;
+            waterStageTargets.clear();
+            waterStageReadinessTick = Long.MIN_VALUE;
+            waterStageReady = false;
+        }
+    }
+
+    private boolean areWaterStageTargetsReady() {
+        ensureWaterStageIndexScope();
+        long tick = ModuleManager.getCurrentHandlerTime();
+        if (waterStageReadinessTick == tick) return waterStageReady;
+
+        boolean ready = true;
+        for (BlockPos target : waterStageTargets) {
+            BlockState required = LitematicaUtils.getBlockState(target);
+            if (!required.equals(level.getBlockState(target))) {
+                ready = false;
+                break;
+            }
+        }
+
+        waterStageReady = ready;
+        waterStageReadinessTick = tick;
+        return ready;
     }
 
 
