@@ -122,12 +122,10 @@ public final class PrinterCiTestHarness {
 
     private static LitematicaSchematic createObserverSchematic() {
         LitematicaBlockStateContainer container = new LitematicaBlockStateContainer(1, 3, 1);
-        BlockState stone = Blocks.STONE.defaultBlockState();
         BlockState observer = Blocks.OBSERVER.defaultBlockState()
                 .setValue(ObserverBlock.FACING, Direction.UP);
-        container.set(0, 0, 0, stone);
         container.set(0, 1, 0, observer);
-        container.set(0, 2, 0, stone);
+        container.set(0, 2, 0, Blocks.STONE.defaultBlockState());
 
         long now = System.currentTimeMillis();
         CompoundData metadata = new CompoundData();
@@ -136,7 +134,7 @@ public final class PrinterCiTestHarness {
         metadata.putString("Description", "Automated 26.3 Observer placement regression test");
         metadata.putInt("RegionCount", 1);
         metadata.putInt("TotalVolume", 3);
-        metadata.putInt("TotalBlocks", 3);
+        metadata.putInt("TotalBlocks", 2);
         metadata.putLong("TimeCreated", now);
         metadata.putLong("TimeModified", now);
         metadata.put("EnclosingSize", DataTypeUtils.createVec3iTag(new BlockPos(1, 3, 1)));
