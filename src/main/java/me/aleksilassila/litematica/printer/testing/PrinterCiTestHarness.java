@@ -139,21 +139,37 @@ public final class PrinterCiTestHarness {
             }
         }
 
-        BlockState actual = client.level.getBlockState(TARGET);
-        if (actual.is(Blocks.OBSERVER)) {
-            Direction actualFacing = actual.getValue(ObserverBlock.FACING);
-            if (actualFacing == Direction.UP) {
+        IntegratedServer server = client.getSingleplayerServer();
+        if (server == null || !server.isRunning()) {
+            if (ticks >= MAX_TICKS) fail("integrated server stopped before Observer verification");
+            return;
+        }
+
+        // The client may show the predicted block state before the integrated
+        // server has accepted or corrected the placement. Only server-world
+        // state is authoritative for this regression test.
+        BlockState serverActual = server.overworld().getBlockState(TARGET);
+        BlockState clientActual = client.level.getBlockState(TARGET);
+        if (serverActual.is(Blocks.OBSERVER)) {
+            Direction serverFacing = serverActual.getValue(ObserverBlock.FACING);
+            Direction clientFacing = clientActual.is(Blocks.OBSERVER)
+                    ? clientActual.getValue(ObserverBlock.FACING) : null;
+            System.out.println("[PRINTER_CI_TEST] SERVER_OBSERVER facing=" + serverFacing
+                    + " clientFacing=" + clientFacing + " target=" + TARGET);
+            if (serverFacing == Direction.UP) {
                 terminal = true;
                 Configs.Core.WORK_SWITCH.setBooleanValue(false);
                 System.out.println("[PRINTER_CI_TEST] PASS_OBSERVER facing=up target=" + TARGET);
             } else {
-                fail("observer placed with facing=" + actualFacing + ", expected=UP");
+                fail("integrated server confirmed observer facing=" + serverFacing
+                        + ", expected=UP; clientFacing=" + clientFacing);
             }
             return;
         }
 
         if (ticks >= MAX_TICKS) {
-            fail("timed out waiting for integrated-server Observer placement; actual=" + actual);
+            fail("timed out waiting for integrated-server Observer placement; serverActual="
+                    + serverActual + " clientActual=" + clientActual);
         }
     }
 
