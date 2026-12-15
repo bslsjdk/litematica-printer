@@ -65,7 +65,10 @@ public final class PrinterCiTestHarness {
     private static boolean placementCreated;
     private static boolean terminal;
     private static boolean serverObserverSeen;
+    private static boolean postPlaceDiagnosticLogged;
     private static int clientSyncTicks;
+    private static int worldSyncTicks;
+    private static int placementStartTick;
     private static int ticks;
     //#endif
 
@@ -112,6 +115,14 @@ public final class PrinterCiTestHarness {
             return;
         }
 
+        // The server teleported the local player while preparing the world.
+        // Give the teleport confirmation and movement state time to round-trip
+        // before sending the Printer's rotation + interaction packet pair.
+        if (worldSyncTicks < 20) {
+            worldSyncTicks++;
+            return;
+        }
+
         if (!placementCreated) {
             try {
                 LitematicaSchematic schematic = createObserverSchematic();
@@ -142,6 +153,7 @@ public final class PrinterCiTestHarness {
                 Configs.Core.WORK_SWITCH.setBooleanValue(true);
 
                 placementCreated = true;
+                placementStartTick = ticks;
                 System.out.println("[PRINTER_CI_TEST] PLACEMENT_READY target=" + TARGET
                         + " support=" + SUPPORT + " requiredFacing=UP");
                 System.out.println("[PRINTER_CI_TEST] SCOPE_DIAGNOSTIC"
@@ -173,6 +185,18 @@ public final class PrinterCiTestHarness {
         // state is authoritative for this regression test.
         BlockState serverActual = server.overworld().getBlockState(TARGET);
         BlockState clientActual = client.level.getBlockState(TARGET);
+        if (!postPlaceDiagnosticLogged && ticks - placementStartTick >= 20) {
+            ServerPlayer serverPlayer = server.getPlayerList().getPlayer(client.player.getUUID());
+            postPlaceDiagnosticLogged = true;
+            System.out.println("[PRINTER_CI_TEST] PLAYER_SYNC_DIAGNOSTIC"
+                    + " clientPos=" + client.player.position()
+                    + " clientYaw=" + client.player.getYRot()
+                    + " clientPitch=" + client.player.getXRot()
+                    + " serverPos=" + (serverPlayer == null ? "missing" : serverPlayer.position())
+                    + " serverYaw=" + (serverPlayer == null ? "missing" : serverPlayer.getYRot())
+                    + " serverPitch=" + (serverPlayer == null ? "missing" : serverPlayer.getXRot())
+                    + " serverHand=" + (serverPlayer == null ? "missing" : serverPlayer.getMainHandItem()));
+        }
         if (serverActual.is(Blocks.OBSERVER)) {
             Direction serverFacing = serverActual.getValue(ObserverBlock.FACING);
             Direction clientFacing = clientActual.is(Blocks.OBSERVER)
