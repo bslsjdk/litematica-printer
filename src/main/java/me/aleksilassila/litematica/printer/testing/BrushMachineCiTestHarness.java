@@ -195,24 +195,30 @@ public final class BrushMachineCiTestHarness {
 
         if (ticks >= MAX_TICKS) {
             StringBuilder mismatches = new StringBuilder();
+            Map<String, Integer> mismatchCounts = new java.util.TreeMap<>();
             int shown = 0;
             for (Target target : buildTargets) {
                 BlockState actual = serverLevel.getBlockState(target.pos());
-                if (!target.required().equals(actual) && shown++ < 24) {
-                    mismatches.append(" [").append(target.pos()).append(" required=")
-                            .append(target.required()).append(" actual=").append(actual);
-                    if (target.required().is(Blocks.LAVA)
-                            && (actual.is(Blocks.OBSIDIAN) || actual.is(Blocks.COBBLESTONE)
-                            || actual.is(Blocks.STONE))) {
-                        mismatches.append(" LAVA_CONVERTED_TO_SOLID");
+                if (!target.required().equals(actual)) {
+                    String blockId = String.valueOf(BuiltInRegistries.BLOCK.getKey(target.required().getBlock()));
+                    mismatchCounts.merge(blockId, 1, Integer::sum);
+                    if (shown++ < buildTargets.size()) {
+                        mismatches.append(" [").append(target.pos()).append(" required=")
+                                .append(target.required()).append(" actual=").append(actual);
+                        if (target.required().is(Blocks.LAVA)
+                                && (actual.is(Blocks.OBSIDIAN) || actual.is(Blocks.COBBLESTONE)
+                                || actual.is(Blocks.STONE))) {
+                            mismatches.append(" LAVA_CONVERTED_TO_SOLID");
+                        }
+                        mismatches.append("]");
                     }
-                    mismatches.append("]");
                 }
             }
             fail("timed out waiting for stable non-control build; matched="
                     + progress.matchedTotal() + "/" + progress.total()
                     + " stable_ticks=" + stableTicks
                     + " fluid_summary=" + summarizeFluidTargets(serverLevel)
+                    + " mismatch_counts=" + mismatchCounts
                     + " mismatches=" + mismatches);
         }
     }
