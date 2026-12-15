@@ -1,4 +1,4 @@
-name: MC 26.3 modern Litematica corpus parse test
+name: MC 26.3 modern Litematica corpus and Printer E2E test
 
 on:
   push:
@@ -8,9 +8,10 @@ on:
       - ".github/workflows/mc263-schematic-corpus.yml"
       - "tests/mc263_schematic_corpus.json"
       - "tests/download_mc263_schematic_corpus.py"
-      - "src/main/java/me/aleksilassila/litematica/printer/testing/SchematicCorpusCiHarness.java"
-      - "src/main/java/me/aleksilassila/litematica/printer/LitematicaPrinterMod.java"
+      - "src/**"
       - "build.unobfuscated.gradle.kts"
+      - "build.gradle.kts"
+      - "gradle.properties"
   workflow_dispatch:
 
 permissions:
@@ -22,10 +23,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  parse:
-    name: Download and parse 18 modern .litematic files in Minecraft 26.3
+  e2e:
+    name: Parse 18 modern .litematic files and place an Observer with the real Printer
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 40
     env:
       GH_USERNAME: ${{ github.repository_owner }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -46,7 +47,7 @@ jobs:
           python3 -m py_compile tests/download_mc263_schematic_corpus.py
           python3 tests/download_mc263_schematic_corpus.py
 
-      - name: Assert the new corpus contains only 18 modern Litematica files
+      - name: Assert the corpus contains only 18 modern Litematica files
         run: |
           python3 - <<'PY'
           import json
@@ -63,7 +64,7 @@ jobs:
               features = item["features"]
               assert features["water_blocks"] == features["water_source"] + features["water_flowing"]
               assert features["lava_blocks"] == features["lava_source"] + features["lava_flowing"]
-          print(f"Validated {len(report['downloaded'])} .litematic files.")
+          print(f"Validated {len(report['downloaded'])} modern .litematic files.")
           PY
 
       - name: Install headless display and Mesa software Vulkan
@@ -79,7 +80,7 @@ jobs:
             env SDL_VIDEO_FORCE_EGL=1 VK_ICD_FILENAMES="$LVP_ICD" VK_DRIVER_FILES="$LVP_ICD" \
             vulkaninfo --summary
 
-      - name: Launch real Fabric client and wait for Litematica parser report
+      - name: Run the real 26.3 client, parse corpus, and exercise Printer in single-player
         shell: bash
         run: |
           set -euo pipefail
@@ -89,7 +90,7 @@ jobs:
           setsid xvfb-run -a -s "-screen 0 1280x720x24 +extension GLX +render -noreset" \
             env SDL_VIDEO_FORCE_EGL=1 LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
             VK_ICD_FILENAMES="$LVP_ICD" VK_DRIVER_FILES="$LVP_ICD" \
-            ./gradlew -PschematicCorpusTest=true :26.3:runClient --no-daemon --stacktrace \
+            ./gradlew -PschematicCorpusTest=true -PprinterCiTest=true :26.3:runClient --no-daemon --stacktrace \
             > client-console.log 2>&1 &
           CLIENT_PID=$!
 
@@ -99,31 +100,41 @@ jobs:
           }
           trap cleanup EXIT
 
-          PASS=0
-          for i in $(seq 1 600); do
+          CORPUS_PASS=0
+          PRINTER_PASS=0
+          for i in $(seq 1 900); do
             if grep -Fq "[SCHEMATIC_CORPUS] PASS total=18 parsed=18 failed=0" client-console.log versions/26.3/run/logs/latest.log 2>/dev/null; then
-              PASS=1
-              break
+              CORPUS_PASS=1
             fi
-            if grep -Fq "[SCHEMATIC_CORPUS] FAIL_SUMMARY" client-console.log versions/26.3/run/logs/latest.log 2>/dev/null; then
-              echo "Litematica parser reported failures"
+            if grep -Fq "[PRINTER_CI_TEST] PASS_OBSERVER facing=up" client-console.log versions/26.3/run/logs/latest.log 2>/dev/null; then
+              PRINTER_PASS=1
+            fi
+
+            if grep -Fq "[SCHEMATIC_CORPUS] FAIL_SUMMARY" client-console.log versions/26.3/run/logs/latest.log 2>/dev/null \
+              || grep -Fq "[PRINTER_CI_TEST] FAIL " client-console.log versions/26.3/run/logs/latest.log 2>/dev/null; then
+              echo "A real-client test harness reported a failure"
               cat versions/26.3/run/schematic-corpus-report.json || true
-              tail -n 300 client-console.log || true
+              tail -n 400 client-console.log || true
               cat versions/26.3/run/logs/latest.log || true
               exit 1
             fi
+
+            if [ "$CORPUS_PASS" -eq 1 ] && [ "$PRINTER_PASS" -eq 1 ]; then
+              break
+            fi
             if ! kill -0 "$CLIENT_PID" 2>/dev/null; then
-              echo "Fabric client exited before parser report"
-              tail -n 300 client-console.log || true
+              echo "Fabric client exited before both tests completed"
+              tail -n 400 client-console.log || true
               cat versions/26.3/run/logs/latest.log || true
               exit 1
             fi
             sleep 1
           done
 
-          if [ "$PASS" -ne 1 ]; then
-            echo "Timed out waiting for the 18-file parser result"
-            tail -n 300 client-console.log || true
+          if [ "$CORPUS_PASS" -ne 1 ] || [ "$PRINTER_PASS" -ne 1 ]; then
+            echo "Timed out waiting for both corpus parsing and real Printer placement"
+            echo "corpus_pass=$CORPUS_PASS printer_pass=$PRINTER_PASS"
+            tail -n 400 client-console.log || true
             cat versions/26.3/run/logs/latest.log || true
             exit 1
           fi
@@ -146,13 +157,13 @@ jobs:
               f"lava source={fluids['lava_source']} flowing={fluids['lava_flowing']}"
           )
           PY
-          echo "PASS: all 18 modern .litematic files loaded through Litematica in the real 26.3 client"
+          echo "PASS: all 18 modern Litematica files parsed and the real Printer placed an upward-facing Observer in a local integrated world"
 
-      - name: Upload parser reports and client logs
+      - name: Upload parser report and full client logs
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: mc263-modern-litematic-corpus-report
+          name: mc263-modern-litematic-and-printer-e2e
           path: |
             client-console.log
             build/reports/mc263-schematic-corpus.json
