@@ -1,6 +1,12 @@
 package me.aleksilassila.litematica.printer.handler.handlers;
 
 import fi.dy.masa.litematica.world.SchematicWorldHandler;
+//#if MC >= 260300
+import fi.dy.masa.litematica.data.DataManager;
+import fi.dy.masa.litematica.schematic.placement.SchematicPlacement;
+import fi.dy.masa.litematica.schematic.placement.SubRegionPlacement;
+import fi.dy.masa.litematica.selection.Box;
+//#endif
 import fi.dy.masa.litematica.world.WorldSchematic;
 import lombok.Getter;
 import lombok.Setter;
@@ -23,6 +29,9 @@ import net.minecraft.core.Direction;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.state.BlockState;
+//#if MC >= 260300
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+//#endif
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
@@ -71,6 +80,12 @@ public class Print extends Module {
     private volatile WorldSchematic waterStageIndexSchematic;
     private volatile long waterStageReadinessTick = Long.MIN_VALUE;
     private volatile boolean waterStageReady;
+
+    //#if MC >= 260300
+    private long leverConstructionCacheTick = Long.MIN_VALUE;
+    private final Map<LeverConstructionCacheKey, Boolean> leverConstructionCache = new HashMap<>();
+    private record LeverConstructionCacheKey(BlockPos pos, boolean activating) {}
+    //#endif
 
     public Print() {
         super(NAME, Configs.Print.ENABLED, Configs.Print.PRINT_SELECTION_TYPE, true);
@@ -141,6 +156,100 @@ public class Print extends Module {
         this.action = action;
         return true;
     }
+
+    //#if MC >= 260300
+    private boolean isLeverConstructionReady(BlockPos leverPos, BlockState currentState) {
+        if (level == null) return false;
+
+        boolean activating = currentState.is(Blocks.LEVER);
+        long tick = level.getGameTime();
+        if (tick != leverConstructionCacheTick) {
+            leverConstructionCache.clear();
+            leverConstructionCacheTick = tick;
+        }
+
+        LeverConstructionCacheKey key = new LeverConstructionCacheKey(leverPos.immutable(), activating);
+        Boolean cached = leverConstructionCache.get(key);
+        if (cached != null) return cached;
+
+        boolean foundContainingPlacement = false;
+        boolean ready = true;
+
+        for (SchematicPlacement placement : DataManager.getSchematicPlacementManager()
+                .getAllSchematicsPlacements()) {
+            if (!placement.isEnabled()) continue;
+
+            var regionBoxes = placement.getSubRegionBoxes(
+                    SubRegionPlacement.RequiredEnabled.PLACEMENT_ENABLED);
+            boolean containsLever = false;
+            for (Box regionBox : regionBoxes.values()) {
+                BlockPos first = regionBox.getPos1();
+                BlockPos second = regionBox.getPos2();
+                if (leverPos.getX() >= Math.min(first.getX(), second.getX())
+                        && leverPos.getX() <= Math.max(first.getX(), second.getX())
+                        && leverPos.getY() >= Math.min(first.getY(), second.getY())
+                        && leverPos.getY() <= Math.max(first.getY(), second.getY())
+                        && leverPos.getZ() >= Math.min(first.getZ(), second.getZ())
+                        && leverPos.getZ() <= Math.max(first.getZ(), second.getZ())) {
+                    containsLever = true;
+                    break;
+                }
+            }
+            if (!containsLever) continue;
+
+            foundContainingPlacement = true;
+            for (Box regionBox : regionBoxes.values()) {
+                BlockPos first = regionBox.getPos1();
+                BlockPos second = regionBox.getPos2();
+                int minX = Math.min(first.getX(), second.getX());
+                int minY = Math.min(first.getY(), second.getY());
+                int minZ = Math.min(first.getZ(), second.getZ());
+                int maxX = Math.max(first.getX(), second.getX());
+                int maxY = Math.max(first.getY(), second.getY());
+                int maxZ = Math.max(first.getZ(), second.getZ());
+
+                for (int y = minY; y <= maxY && ready; y++) {
+                    for (int z = minZ; z <= maxZ && ready; z++) {
+                        for (int x = minX; x <= maxX; x++) {
+                            BlockPos targetPos = new BlockPos(x, y, z);
+                            if (targetPos.equals(leverPos)) continue;
+
+                            BlockState required = LitematicaUtils.getBlockState(targetPos);
+                            if (required.isAir() && !Configs.Print.BREAK_EXTRA_BLOCK.getBooleanValue()) {
+                                continue;
+                            }
+
+                            BlockState actual = level.getBlockState(targetPos);
+                            if (required.is(Blocks.LEVER)
+                                    && required.hasProperty(BlockStateProperties.POWERED)
+                                    && required.getValue(BlockStateProperties.POWERED)) {
+                                // Other powered levers may be placed OFF during the
+                                // construction phase, but all must exist before the
+                                // first one is allowed to turn ON.
+                                if (!activating) continue;
+                                if (BlockMatchingType.get(required, actual,
+                                        BlockStateProperties.POWERED) != BlockMatchingType.CORRECT) {
+                                    ready = false;
+                                    break;
+                                }
+                            } else if (BlockMatchingType.get(required, actual)
+                                    != BlockMatchingType.CORRECT) {
+                                ready = false;
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (!ready) break;
+            }
+            if (!ready) break;
+        }
+
+        ready &= foundContainingPlacement;
+        leverConstructionCache.put(key, ready);
+        return ready;
+    }
+    //#endif
 
     @Override
     public boolean isCorrectBlock(BlockPos pos) {
