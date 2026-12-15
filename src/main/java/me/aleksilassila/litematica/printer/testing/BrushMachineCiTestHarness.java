@@ -44,6 +44,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 //#endif
@@ -61,6 +62,10 @@ public final class BrushMachineCiTestHarness {
 
     private static boolean worldCreationStarted;
     private static boolean placementCreated;
+    private static boolean placementAdded;
+    private static LitematicaSchematic loadedSchematic;
+    private static Map<String, Box> placementRegionBoxes;
+    private static int schematicWorldWaitTicks;
     private static boolean environmentQueued;
     private static volatile boolean environmentPrepared;
     private static boolean started;
@@ -101,6 +106,16 @@ public final class BrushMachineCiTestHarness {
             } catch (Throwable throwable) {
                 fail("could not load/place uploaded schematic: " + throwable);
                 throwable.printStackTrace();
+                return;
+            }
+            // Litematica rebuilds the schematic world asynchronously after the
+            // placement manager receives the placement. Do not inspect the world
+            // or prepare the real server area until the 104 states are visible.
+            if (!placementCreated) {
+                if (ticks >= MAX_TICKS) {
+                    fail("timed out waiting for Litematica schematic-world population; waited="
+                            + schematicWorldWaitTicks + " ticks");
+                }
                 return;
             }
         }
@@ -267,46 +282,63 @@ public final class BrushMachineCiTestHarness {
     }
 
     private static void createPlacement(Minecraft client) throws IOException {
-        SchematicWorldHandler.INSTANCE.setDynamicRegistryManager(
-                net.minecraft.core.RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY));
+        if (!placementAdded) {
+            SchematicWorldHandler.INSTANCE.setDynamicRegistryManager(
+                    net.minecraft.core.RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY));
 
-        Path file = client.gameDirectory.toPath()
-                .resolve("schematics")
-                .resolve("ci-fluid-fixtures")
-                .resolve("brush-machine.litematic");
-        if (!Files.isRegularFile(file)) {
-            throw new IOException("fixture missing: " + file);
-        }
+            Path file = client.gameDirectory.toPath()
+                    .resolve("schematics")
+                    .resolve("ci-fluid-fixtures")
+                    .resolve("brush-machine.litematic");
+            if (!Files.isRegularFile(file)) {
+                throw new IOException("fixture missing: " + file);
+            }
 
-        LitematicaSchematic schematic = SchematicHolder.getInstance().getOrLoad(file);
-        if (schematic == null) throw new IllegalStateException("Litematica rejected " + file);
+            loadedSchematic = SchematicHolder.getInstance().getOrLoad(file);
+            if (loadedSchematic == null) throw new IllegalStateException("Litematica rejected " + file);
 
-        SchematicPlacement placement = SchematicPlacement.createFor(
-                schematic, SCHEMATIC_ORIGIN, "Brush Machine CI", true, true);
-        DataManager.getSchematicPlacementManager().addSchematicPlacement(placement, false);
-        DataManager.getRenderLayerRange().setLayerMode(LayerMode.ALL, false);
+            SchematicPlacement placement = SchematicPlacement.createFor(
+                    loadedSchematic, SCHEMATIC_ORIGIN, "Brush Machine CI", true, true);
+            DataManager.getSchematicPlacementManager().addSchematicPlacement(placement, false);
+            DataManager.getRenderLayerRange().setLayerMode(LayerMode.ALL, false);
 
-        var regionBoxes = placement.getSubRegionBoxes(
-                SubRegionPlacement.RequiredEnabled.PLACEMENT_ENABLED);
-        if (regionBoxes.isEmpty()) throw new IllegalStateException("placement has no enabled region boxes");
+            placementRegionBoxes = placement.getSubRegionBoxes(
+                    SubRegionPlacement.RequiredEnabled.PLACEMENT_ENABLED);
+            if (placementRegionBoxes.isEmpty()) {
+                throw new IllegalStateException("placement has no enabled region boxes");
+            }
 
-        minX = minY = minZ = Integer.MAX_VALUE;
-        maxX = maxY = maxZ = Integer.MIN_VALUE;
-        for (Box box : regionBoxes.values()) {
-            BlockPos a = box.getPos1();
-            BlockPos b = box.getPos2();
-            minX = Math.min(minX, Math.min(a.getX(), b.getX()));
-            minY = Math.min(minY, Math.min(a.getY(), b.getY()));
-            minZ = Math.min(minZ, Math.min(a.getZ(), b.getZ()));
-            maxX = Math.max(maxX, Math.max(a.getX(), b.getX()));
-            maxY = Math.max(maxY, Math.max(a.getY(), b.getY()));
-            maxZ = Math.max(maxZ, Math.max(a.getZ(), b.getZ()));
+            minX = minY = minZ = Integer.MAX_VALUE;
+            maxX = maxY = maxZ = Integer.MIN_VALUE;
+            for (Box box : placementRegionBoxes.values()) {
+                BlockPos a = box.getPos1();
+                BlockPos b = box.getPos2();
+                minX = Math.min(minX, Math.min(a.getX(), b.getX()));
+                minY = Math.min(minY, Math.min(a.getY(), b.getY()));
+                minZ = Math.min(minZ, Math.min(a.getZ(), b.getZ()));
+                maxX = Math.max(maxX, Math.max(a.getX(), b.getX()));
+                maxY = Math.max(maxY, Math.max(a.getY(), b.getY()));
+                maxZ = Math.max(maxZ, Math.max(a.getZ(), b.getZ()));
+            }
+
+            marker = new BlockPos(maxX + 3, minY, maxZ + 3);
+            placementAdded = true;
+            System.out.println("[BRUSH_MACHINE_CI] PLACEMENT_ADDED"
+                    + " schematic=" + file.getFileName()
+                    + " regions=" + loadedSchematic.getSubRegionCount()
+                    + " bounds=(" + minX + "," + minY + "," + minZ + ")->("
+                    + maxX + "," + maxY + "," + maxZ + ")"
+                    + " waiting_for_schematic_world=true");
         }
 
         var schematicWorld = SchematicWorldHandler.getSchematicWorld();
-        if (schematicWorld == null) throw new IllegalStateException("Litematica schematic world unavailable");
+        if (schematicWorld == null) {
+            schematicWorldWaitTicks++;
+            return;
+        }
+
         List<Target> decoded = new ArrayList<>();
-        for (Box box : regionBoxes.values()) {
+        for (Box box : placementRegionBoxes.values()) {
             BlockPos a = box.getPos1();
             BlockPos b = box.getPos2();
             int bx0 = Math.min(a.getX(), b.getX()), bx1 = Math.max(a.getX(), b.getX());
@@ -322,26 +354,41 @@ public final class BrushMachineCiTestHarness {
                 }
             }
         }
+
+        if (decoded.size() != 104) {
+            schematicWorldWaitTicks++;
+            if (schematicWorldWaitTicks == 1 || schematicWorldWaitTicks % 40 == 0) {
+                System.out.println("[BRUSH_MACHINE_CI] WAIT_SCHEMATIC_WORLD"
+                        + " waited_ticks=" + schematicWorldWaitTicks
+                        + " decoded_non_air=" + decoded.size()
+                        + " expected=104");
+            }
+            if (schematicWorldWaitTicks > 200) {
+                throw new IllegalStateException("Litematica schematic world did not expose the placed fixture"
+                        + " after " + schematicWorldWaitTicks + " ticks; decoded_non_air=" + decoded.size()
+                        + "; boxes=" + placementRegionBoxes);
+            }
+            return;
+        }
+
         decoded.sort(Comparator.comparingInt((Target t) -> t.pos().getY())
                 .thenComparingInt(t -> t.pos().getZ()).thenComparingInt(t -> t.pos().getX()));
         targets = List.copyOf(decoded);
-        if (targets.size() != 104) {
-            throw new IllegalStateException("placed fixture decoded " + targets.size() + " non-air targets; expected 104");
-        }
+
         List<Target> levers = targets.stream().filter(t -> t.required().is(Blocks.LEVER)).toList();
         if (levers.size() != 1
                 || !levers.get(0).required().getValue(LeverBlock.POWERED)) {
             throw new IllegalStateException("fixture must contain exactly one initially powered target lever: " + levers);
         }
         leverPos = levers.get(0).pos();
-        marker = new BlockPos(maxX + 3, minY, maxZ + 3);
         placementCreated = true;
 
         System.out.println("[BRUSH_MACHINE_CI] PLACEMENT_READY"
-                + " schematic=" + file.getFileName()
-                + " regions=" + schematic.getSubRegionCount()
+                + " schematic=brush-machine.litematic"
+                + " regions=" + loadedSchematic.getSubRegionCount()
                 + " volume=" + ((maxX - minX + 1) * (long) (maxY - minY + 1) * (maxZ - minZ + 1))
                 + " non_air=" + targets.size()
+                + " schematic_world_wait_ticks=" + schematicWorldWaitTicks
                 + " origin=" + SCHEMATIC_ORIGIN
                 + " bounds=(" + minX + "," + minY + "," + minZ + ")->("
                 + maxX + "," + maxY + "," + maxZ + ")");
