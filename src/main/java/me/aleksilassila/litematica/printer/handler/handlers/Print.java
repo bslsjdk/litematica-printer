@@ -387,10 +387,16 @@ public class Print extends Module {
             skipIteration.set(true);
             return;
         }
-        Vec3 hitModifier = LitematicaUtils.usePrecisionPlacement(blockPos, ctx.requiredState);
-        if (hitModifier != null) {
-            ActionManager.INSTANCE.hitModifier = hitModifier;
-            ActionManager.INSTANCE.useProtocol = true;
+        // Precision-placement protocols compute a hit vector for placing the
+        // schematic block. ClickAction instead interacts with an already placed
+        // block (for example, emptying a water bucket into a dry waterloggable
+        // block), so applying that placement vector can aim at the wrong location.
+        if (!(action instanceof ClickAction)) {
+            Vec3 hitModifier = LitematicaUtils.usePrecisionPlacement(blockPos, ctx.requiredState);
+            if (hitModifier != null) {
+                ActionManager.INSTANCE.hitModifier = hitModifier;
+                ActionManager.INSTANCE.useProtocol = true;
+            }
         }
         ActionManager.INSTANCE.setLook(action.getPlayerLook());
         ActionManager.INSTANCE.setNeedWaitModifyLookFromAction(action.getNeedWaitModifyLook());
