@@ -90,9 +90,29 @@ jobs:
           PY
 
       - name: Install headless display and Mesa software Vulkan
+        shell: bash
         run: |
-          sudo apt-get update
-          sudo apt-get install -y xvfb mesa-vulkan-drivers vulkan-tools libgl1-mesa-dri libglx-mesa0
+          set -euo pipefail
+
+          retry_apt() {
+            local attempt=1 status=1
+            until timeout 240 sudo apt-get \
+              -o Acquire::Retries=3 \
+              -o Acquire::http::Timeout=30 \
+              -o Acquire::https::Timeout=30 \
+              "$@"; do
+              status=$?
+              if [ "$attempt" -ge 3 ]; then
+                return "$status"
+              fi
+              echo "[CI] apt-get $* failed (attempt=$attempt/3); retrying"
+              sleep $((15 * attempt))
+              attempt=$((attempt + 1))
+            done
+          }
+
+          retry_apt update
+          retry_apt install -y xvfb mesa-vulkan-drivers vulkan-tools libgl1-mesa-dri libglx-mesa0
 
       - name: Verify software Vulkan
         run: |
