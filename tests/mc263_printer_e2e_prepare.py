@@ -9,7 +9,7 @@ import time
 from mc263_observer_server_smoke import Rcon
 
 PLAYER = os.environ.get("MC_TEST_PLAYER", "PrinterTest")
-WAIT_SECONDS = int(os.environ.get("MC_TEST_WAIT_SECONDS", "180"))
+WAIT_SECONDS = int(os.environ.get("MC_TEST_WAIT_SECONDS", "300"))
 
 
 def connect() -> Rcon:
