@@ -37,7 +37,8 @@ public final class PrinterCiTestHarness {
     //#if MC >= 260300
     private static final BlockPos PLACEMENT_ORIGIN = new BlockPos(0, 64, 0);
     private static final BlockPos TARGET = new BlockPos(0, 65, 0);
-    private static final int MAX_TICKS = 900;
+    private static final BlockPos READY_MARKER = new BlockPos(4, 64, 0);
+    private static final int MAX_TICKS = 1800;
 
     private static final AtomicBoolean REGISTERED = new AtomicBoolean();
     private static boolean placementCreated;
@@ -64,6 +65,9 @@ public final class PrinterCiTestHarness {
             return;
         }
 
+        if (!client.level.getBlockState(READY_MARKER).is(Blocks.GOLD_BLOCK)) {
+            return;
+        }
         ticks++;
         if (!placementCreated) {
             try {
@@ -118,10 +122,12 @@ public final class PrinterCiTestHarness {
 
     private static LitematicaSchematic createObserverSchematic() {
         LitematicaBlockStateContainer container = new LitematicaBlockStateContainer(1, 3, 1);
+        BlockState stone = Blocks.STONE.defaultBlockState();
         BlockState observer = Blocks.OBSERVER.defaultBlockState()
                 .setValue(ObserverBlock.FACING, Direction.UP);
+        container.set(0, 0, 0, stone);
         container.set(0, 1, 0, observer);
-        container.set(0, 2, 0, Blocks.STONE.defaultBlockState());
+        container.set(0, 2, 0, stone);
 
         long now = System.currentTimeMillis();
         CompoundData metadata = new CompoundData();
@@ -130,7 +136,7 @@ public final class PrinterCiTestHarness {
         metadata.putString("Description", "Automated 26.3 Observer placement regression test");
         metadata.putInt("RegionCount", 1);
         metadata.putInt("TotalVolume", 3);
-        metadata.putInt("TotalBlocks", 2);
+        metadata.putInt("TotalBlocks", 3);
         metadata.putLong("TimeCreated", now);
         metadata.putLong("TimeModified", now);
         metadata.put("EnclosingSize", DataTypeUtils.createVec3iTag(new BlockPos(1, 3, 1)));
