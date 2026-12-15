@@ -92,6 +92,8 @@ public final class SchematicCorpusCiHarness {
         long corpusWaterlogged = 0;
         long corpusLavaSources = 0;
         long corpusFlowingLava = 0;
+        boolean userFluidFixturePassed = false;
+        String userFluidFixtureRecord = "null";
 
         for (Path file : files) {
             try {
@@ -242,6 +244,15 @@ public final class SchematicCorpusCiHarness {
             }
         }
 
+        try {
+            userFluidFixtureRecord = verifyUserFluidFixture(client);
+            userFluidFixturePassed = true;
+        } catch (Throwable throwable) {
+            failed++;
+            System.out.println("[SCHEMATIC_CORPUS] FLUID_FIXTURE_FAIL reason=" + throwable);
+            userFluidFixtureRecord = "{\"error\":\"" + json(throwable.toString()) + "\"}";
+        }
+
         String report = "{"
                 + "\"expected\":" + EXPECTED_FILES + ","
                 + "\"found\":" + files.size() + ","
@@ -254,6 +265,7 @@ public final class SchematicCorpusCiHarness {
                 + "\"lava_source\":" + corpusLavaSources + ","
                 + "\"lava_flowing\":" + corpusFlowingLava
                 + "},"
+                + "\"user_fluid_fixture\":" + userFluidFixtureRecord + ","
                 + "\"files\":[" + String.join(",", reportEntries) + "]"
                 + "}";
 
@@ -264,9 +276,11 @@ public final class SchematicCorpusCiHarness {
             System.out.println("[SCHEMATIC_CORPUS] FAIL could not write report: " + exception);
         }
 
-        if (files.size() == EXPECTED_FILES && passed == EXPECTED_FILES && failed == 0) {
+        if (files.size() == EXPECTED_FILES && passed == EXPECTED_FILES
+                && failed == 0 && userFluidFixturePassed) {
             System.out.println("[SCHEMATIC_CORPUS] PASS total=" + files.size()
                     + " parsed=" + passed + " failed=0"
+                    + " user_fluid_fixture=passed"
                     + " water_source=" + corpusWaterSources
                     + " water_flowing=" + corpusFlowingWater
                     + " waterlogged_blocks=" + corpusWaterlogged
@@ -275,6 +289,114 @@ public final class SchematicCorpusCiHarness {
         } else {
             System.out.println("[SCHEMATIC_CORPUS] FAIL_SUMMARY expected=" + EXPECTED_FILES
                     + " found=" + files.size() + " parsed=" + passed + " failed=" + failed);
+        }
+    }
+
+    private static String verifyUserFluidFixture(Minecraft client) throws IOException {
+        Path file = client.gameDirectory.toPath()
+                .resolve("schematics")
+                .resolve("ci-fluid-fixtures")
+                .resolve("brush-machine.litematic");
+        if (!Files.isRegularFile(file)) {
+            throw new IOException("user fluid fixture is missing: " + file);
+        }
+
+        LitematicaSchematic schematic = SchematicHolder.getInstance().getOrLoad(file);
+        if (schematic == null) {
+            throw new IllegalStateException("Litematica rejected user fluid fixture: " + file.getFileName());
+        }
+
+        try {
+            long volume = 0;
+            long nonAir = 0;
+            long waterSource = 0;
+            long waterFlowing = 0;
+            long waterlogged = 0;
+            long lavaSource = 0;
+            long lavaFlowing = 0;
+            long observers = 0;
+            Vec3i onlyRegionSize = null;
+
+            for (String regionName : schematic.getAreaSizes().keySet()) {
+                LitematicaBlockStateContainer container = schematic.getSubRegionContainer(regionName);
+                if (container == null) {
+                    throw new IllegalStateException("missing fixture block container: " + regionName);
+                }
+                Vec3i size = container.getSize();
+                if (size == null) {
+                    throw new IllegalStateException("fixture region has no size: " + regionName);
+                }
+                onlyRegionSize = size;
+                volume += (long) size.getX() * size.getY() * size.getZ();
+
+                for (int y = 0; y < size.getY(); y++) {
+                    for (int z = 0; z < size.getZ(); z++) {
+                        for (int x = 0; x < size.getX(); x++) {
+                            BlockState state = container.get(x, y, z);
+                            if (!state.isAir()) nonAir++;
+                            if (state.is(Blocks.WATER)) {
+                                if (state.getValue(LiquidBlock.LEVEL) == 0) waterSource++;
+                                else waterFlowing++;
+                            } else if (state.is(Blocks.LAVA)) {
+                                if (state.getValue(LiquidBlock.LEVEL) == 0) lavaSource++;
+                                else lavaFlowing++;
+                            }
+                            if (state.hasProperty(BlockStateProperties.WATERLOGGED)
+                                    && state.getValue(BlockStateProperties.WATERLOGGED)) {
+                                waterlogged++;
+                            }
+                            if (state.is(Blocks.OBSERVER)) observers++;
+                        }
+                    }
+                }
+            }
+
+            if (schematic.getSubRegionCount() != 1
+                    || onlyRegionSize == null
+                    || onlyRegionSize.getX() != 7
+                    || onlyRegionSize.getY() != 8
+                    || onlyRegionSize.getZ() != 7
+                    || volume != 392
+                    || nonAir != 104
+                    || waterSource != 1
+                    || waterFlowing != 2
+                    || waterlogged != 20
+                    || lavaSource != 1
+                    || lavaFlowing != 8
+                    || observers != 6) {
+                throw new IllegalStateException("fixture counts differ from the pinned regression: "
+                        + "regions=" + schematic.getSubRegionCount()
+                        + " size=" + onlyRegionSize
+                        + " volume=" + volume
+                        + " non_air=" + nonAir
+                        + " water_source=" + waterSource
+                        + " water_flowing=" + waterFlowing
+                        + " waterlogged=" + waterlogged
+                        + " lava_source=" + lavaSource
+                        + " lava_flowing=" + lavaFlowing
+                        + " observers=" + observers);
+            }
+
+            System.out.println("[SCHEMATIC_CORPUS] FLUID_FIXTURE_PASS file=" + file.getFileName()
+                    + " size=7x8x7 non_air=104"
+                    + " water_source=1 water_flowing=2 waterlogged=20"
+                    + " lava_source=1 lava_flowing=8 observers=6");
+
+            return "{"
+                    + "\"file\":\"" + json(file.getFileName().toString()) + "\","
+                    + "\"format\":\"litematic\","
+                    + "\"size\":[7,8,7],"
+                    + "\"volume\":392,"
+                    + "\"non_air_blocks\":104,"
+                    + "\"water_source\":1,"
+                    + "\"water_flowing\":2,"
+                    + "\"waterlogged_blocks\":20,"
+                    + "\"lava_source\":1,"
+                    + "\"lava_flowing\":8,"
+                    + "\"observers\":6"
+                    + "}";
+        } finally {
+            SchematicHolder.getInstance().removeSchematic(schematic);
         }
     }
 
