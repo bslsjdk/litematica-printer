@@ -437,7 +437,7 @@ public final class BrushMachineCiTestHarness {
     private record Target(BlockPos pos, BlockState required) {}
     private record Progress(int matchedTotal, int otherMatched, boolean allOtherTargetsMatch) {}
     //#else
-    //$ public static void init() {
-    //$ }
+    //$$ public static void init() {
+    //$$ }
     //#endif
 }
