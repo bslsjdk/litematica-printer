@@ -1,0 +1,65 @@
+name: MC 26.3 public schematic corpus validation
+
+on:
+  push:
+    branches:
+      - mc-26.3
+    paths:
+      - "tests/mc263_schematic_corpus.json"
+      - "tests/download_mc263_schematic_corpus.py"
+      - ".github/workflows/mc263-schematic-corpus.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mc263-schematic-corpus-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  download-and-parse:
+    name: Download and decode 18 public Litematica schematics
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Download and validate public .litematic files
+        run: |
+          python3 -m py_compile tests/download_mc263_schematic_corpus.py
+          python3 tests/download_mc263_schematic_corpus.py \
+            --manifest tests/mc263_schematic_corpus.json \
+            --output build/ci-corpus \
+            --report build/reports/mc263-schematic-corpus.json
+
+      - name: Assert corpus coverage
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("build/reports/mc263-schematic-corpus.json").read_text())
+          assert report["downloaded_count"] == 18, report
+          assert report["failed_count"] == 0, report
+          summary = report["summary"]
+          assert summary["assets_with_water"] > 0, summary
+          assert summary["assets_with_observers"] > 0, summary
+          assert summary["assets_with_trapdoors"] > 0, summary
+          assert any(item["actual_non_air_blocks"] >= 100_000 for item in report["downloaded"])
+          print(json.dumps(summary, indent=2))
+          PY
+
+      - name: Upload metadata-only corpus report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: mc263-schematic-corpus-report
+          path: build/reports/mc263-schematic-corpus.json
+          if-no-files-found: error
+          retention-days: 30
