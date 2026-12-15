@@ -51,6 +51,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y xvfb mesa-vulkan-drivers vulkan-tools libgl1-mesa-dri libglx-mesa0
 
+      - name: Download and validate public Litematica corpus
+        run: |
+          python3 -m py_compile tests/download_mc263_schematic_corpus.py
+          python3 tests/download_mc263_schematic_corpus.py \
+            --manifest tests/mc263_schematic_corpus.json \
+            --output versions/26.3/run/schematics/ci-corpus \
+            --report build/reports/mc263-schematic-corpus.json
+
       - name: Download and verify Mojang Minecraft 26.3 server
         run: |
           python3 - <<'PY'
@@ -141,7 +149,7 @@ jobs:
 
           PASS=0
           for i in $(seq 1 330); do
-            if grep -Fq "[PRINTER_CI_TEST] PASS_OBSERVER" client-console.log run/client/logs/latest.log 2>/dev/null; then
+            if grep -Fq "[PRINTER_CI_TEST] PASS_OBSERVER" client-console.log versions/26.3/run/logs/latest.log 2>/dev/null; then
               PASS=1
               break
             fi
@@ -149,7 +157,7 @@ jobs:
               echo "Printer CI harness reported a failure"
               cat prepare.log || true
               tail -n 300 client-console.log || true
-              cat run/client/logs/latest.log || true
+              cat versions/26.3/run/logs/latest.log || true
               exit 1
             fi
             if ! kill -0 "$CLIENT_PID" 2>/dev/null; then
