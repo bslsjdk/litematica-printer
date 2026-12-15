@@ -291,6 +291,10 @@ public abstract class Module extends ConfigUtils implements ScanTarget {
         return CI_DIAGNOSTICS && "print".equals(id);
     }
 
+    protected String getDiagnosticDetails() {
+        return "";
+    }
+
     private void emitCiDiagnostics() {
         if (!diagnosticsEnabled()) return;
         long tick = ModuleManager.getCurrentHandlerTime();
@@ -315,7 +319,8 @@ public abstract class Module extends ConfigUtils implements ScanTarget {
                 + " waitingPos=" + waitingPos
                 + " actionTarget=" + actions.target
                 + " actionNeedLook=" + actions.needWaitModifyLook
-                + " scan=" + scan);
+                + " scan=" + scan
+                + " details=" + getDiagnosticDetails());
         diagPolled = 0;
         diagWorkspaceRejected = 0;
         diagCooldownRejected = 0;
