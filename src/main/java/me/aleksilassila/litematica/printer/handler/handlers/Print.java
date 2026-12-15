@@ -21,6 +21,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
@@ -125,6 +126,24 @@ public class Print extends Module {
         BlockState current = level.getBlockState(pos);
         return BlockMatchingType.get(required, current) == BlockMatchingType.CORRECT;
     }
+
+    @Override
+    public int getCandidatePriority(BlockPos pos) {
+        BlockState required = LitematicaUtils.getBlockState(pos);
+        if (required.getBlock() instanceof LiquidBlock) {
+            var fluid = required.getFluidState();
+            if (fluid.getType() == Fluids.WATER) return fluid.isSource() ? 2 : 3;
+            if (fluid.getType() == Fluids.LAVA) return fluid.isSource() ? 4 : 5;
+            return 5;
+        }
+        // Waterlogged blocks and plants that require a water environment are placed
+        // after ordinary/redstone blocks because their source water can spread.
+        if (BlockUtils.isWaterlogged(required) || BlockUtils.needsWater(required)) {
+            return 1;
+        }
+        return 0;
+    }
+
 
     @Override
     @Nullable
