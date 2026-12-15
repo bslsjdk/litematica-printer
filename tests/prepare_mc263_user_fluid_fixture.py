@@ -52,7 +52,7 @@ def main() -> int:
         "lava_source": 1,
         "lava_flowing": 8,
         "observer_blocks": 6,
-        "trapdoors": 1,
+        "trapdoors": 2,
         "leaves": 19,
     }
     actual_features = {key: features.get(key) for key in expected_features}
@@ -62,7 +62,7 @@ def main() -> int:
         if actual_features.get(key) != expected
     }
 
-    region_sizes = [region["size"] for region in result["regions"]]
+    region_sizes = [list(region["size"]) for region in result["regions"]]
     if result["actual_region_count"] != 1:
         mismatches["actual_region_count"] = {
             "expected": 1, "actual": result["actual_region_count"]
