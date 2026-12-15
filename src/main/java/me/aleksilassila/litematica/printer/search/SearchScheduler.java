@@ -9,16 +9,20 @@ import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.PriorityQueue;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.PriorityBlockingQueue;
 
 // 全模块共用的异步搜索管线：主线程提交任务，工作线程扫描，主线程从队列消费
 public final class SearchScheduler {
@@ -71,7 +75,10 @@ public final class SearchScheduler {
     private void runRound(List<Tile> tiles, int threads) {
         try {
             ensureWorkers(threads);
-            // 分批提交并顺序发布，既限制并发也保持原有迭代顺序
+            Map<String, CandidateBatch> candidatesByModule = new HashMap<>();
+
+            // Do not expose later-priority candidates while another tile could still
+            // contain an earlier-priority candidate. Batches remain capped at 10k.
             for (int start = 0; start < tiles.size(); start += threads) {
                 int end = Math.min(start + threads, tiles.size());
                 List<Future<List<BlockPos>>> futures = new ArrayList<>(end - start);
@@ -86,8 +93,17 @@ public final class SearchScheduler {
                     } catch (Throwable throwable) {
                         result = List.of();
                     }
-                    publish(tiles.get(i).spec().moduleId(), result);
+                    SearchSpec spec = tiles.get(i).spec();
+                    if (!result.isEmpty()) {
+                        candidatesByModule
+                                .computeIfAbsent(spec.moduleId(), ignored -> new CandidateBatch(spec.target()))
+                                .addAll(result);
+                    }
                 }
+            }
+
+            for (Map.Entry<String, CandidateBatch> entry : candidatesByModule.entrySet()) {
+                publish(entry.getKey(), entry.getValue().sorted());
             }
         } catch (Throwable throwable) {
             // 本轮中断，等待下一次提交
@@ -103,9 +119,11 @@ public final class SearchScheduler {
         workers = Executors.newFixedThreadPool(count, daemon("Printer-Search-Worker"));
     }
 
-    private void publish(String moduleId, List<BlockPos> positions) {
+    private void publish(String moduleId, List<ScheduledPosition> positions) {
         PositionQueue queue = queues.computeIfAbsent(moduleId, ignored -> new PositionQueue());
-        for (BlockPos pos : positions) queue.offer(pos);
+        for (ScheduledPosition candidate : positions) {
+            queue.offer(candidate.pos(), candidate.priority());
+        }
     }
 
     private static List<BlockPos> scan(Tile tile) {
@@ -226,16 +244,62 @@ public final class SearchScheduler {
         }
     }
 
-    // 有界、按坐标去重、线程安全
+    private record ScheduledPosition(BlockPos pos, int priority, long sequence) {
+    }
+
+    private static final Comparator<ScheduledPosition> POSITION_ORDER =
+            Comparator.comparingInt(ScheduledPosition::priority)
+                    .thenComparingLong(ScheduledPosition::sequence);
+
+    // Keeps only the 10k highest-priority candidates for one completed scan round.
+    private static final class CandidateBatch {
+        private static final int CAPACITY = 10_000;
+        private final ScanTarget target;
+        private final PriorityQueue<ScheduledPosition> best =
+                new PriorityQueue<>(CAPACITY, POSITION_ORDER.reversed());
+        private long sequence;
+
+        CandidateBatch(ScanTarget target) {
+            this.target = target;
+        }
+
+        void addAll(List<BlockPos> positions) {
+            for (BlockPos pos : positions) {
+                int priority;
+                try {
+                    priority = target.getCandidatePriority(pos);
+                } catch (Throwable ignored) {
+                    priority = 0;
+                }
+                ScheduledPosition candidate = new ScheduledPosition(pos.immutable(), priority, sequence++);
+                if (best.size() < CAPACITY) {
+                    best.add(candidate);
+                } else if (POSITION_ORDER.compare(candidate, best.peek()) < 0) {
+                    best.poll();
+                    best.add(candidate);
+                }
+            }
+        }
+
+        List<ScheduledPosition> sorted() {
+            List<ScheduledPosition> result = new ArrayList<>(best);
+            result.sort(POSITION_ORDER);
+            return result;
+        }
+    }
+
+    // Bounded, coordinate-deduplicated, thread-safe priority queue.
     private static final class PositionQueue {
         private static final int CAPACITY = 10_000;
 
-        private final ConcurrentLinkedQueue<BlockPos> queue = new ConcurrentLinkedQueue<>();
+        private final PriorityBlockingQueue<ScheduledPosition> queue =
+                new PriorityBlockingQueue<>(64, POSITION_ORDER);
         private final java.util.Set<BlockPos> present = ConcurrentHashMap.newKeySet();
         private final AtomicInteger size = new AtomicInteger();
+        private final AtomicLong sequence = new AtomicLong();
 
-        // 重复或队列已满时返回 false
-        boolean offer(BlockPos pos) {
+        // Duplicate or over-capacity positions are rejected.
+        boolean offer(BlockPos pos, int priority) {
             if (pos == null) return false;
             BlockPos immutable = pos.immutable();
             if (!present.add(immutable)) return false;
@@ -243,18 +307,18 @@ public final class SearchScheduler {
                 present.remove(immutable);
                 return false;
             }
-            queue.add(immutable);
+            queue.add(new ScheduledPosition(immutable, priority, sequence.getAndIncrement()));
             size.incrementAndGet();
             return true;
         }
 
         @Nullable
         BlockPos poll() {
-            BlockPos pos = queue.poll();
-            if (pos == null) return null;
-            present.remove(pos);
+            ScheduledPosition candidate = queue.poll();
+            if (candidate == null) return null;
+            present.remove(candidate.pos());
             size.decrementAndGet();
-            return pos;
+            return candidate.pos();
         }
 
         void clear() {
