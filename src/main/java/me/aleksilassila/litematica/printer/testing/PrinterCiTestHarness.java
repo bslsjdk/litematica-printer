@@ -54,7 +54,7 @@ public final class PrinterCiTestHarness {
     //#if MC >= 260300
     private static final BlockPos PLACEMENT_ORIGIN = new BlockPos(0, 64, 0);
     private static final BlockPos TARGET = new BlockPos(0, 65, 0);
-    private static final BlockPos SUPPORT = TARGET.below();
+    private static final BlockPos SUPPORT = TARGET.above();
     private static final BlockPos READY_MARKER = new BlockPos(4, 64, 0);
     private static final int MAX_TICKS = 1800;
 
@@ -290,19 +290,19 @@ public final class PrinterCiTestHarness {
         environmentSetupQueued = true;
         server.execute(() -> {
             try {
-                // Put the support below the target and stand above the structure. This gives
-                // the server a real, unobstructed top-face interaction with a downward look.
+                // Put the support above the target and stand below it. The player looks upward
+                // at the support block's underside, allowing a physically valid placement ray.
                 for (int x = -1; x <= 1; x++) {
                     for (int z = -1; z <= 4; z++) {
                         serverLevel.setBlockAndUpdate(
-                                new BlockPos(x, 67, z),
+                                new BlockPos(x, 62, z),
                                 Blocks.STONE.defaultBlockState()
                         );
                     }
                 }
                 // Clear the placement cell, target cell, and the player's vertical ray.
                 for (int x = -1; x <= 1; x++) {
-                    for (int y = 64; y <= 66; y++) {
+                    for (int y = 63; y <= 65; y++) {
                         for (int z = -1; z <= 1; z++) {
                             serverLevel.setBlockAndUpdate(
                                     new BlockPos(x, y, z),
@@ -322,9 +322,9 @@ public final class PrinterCiTestHarness {
                 serverLevel.setBlockAndUpdate(SUPPORT, Blocks.STONE.defaultBlockState());
                 serverLevel.setBlockAndUpdate(READY_MARKER, Blocks.GOLD_BLOCK.defaultBlockState());
 
-                // An upward-facing Observer is placed from above: the player looks down at
-                // the support block's top face, so BlockPlaceContext resolves FACING=UP.
-                serverPlayer.teleportTo(0.5, 68.0, 0.5);
+                // An upward-facing Observer is placed from below: the player looks up at
+                // the support block's bottom face, so BlockPlaceContext resolves FACING=UP.
+                serverPlayer.teleportTo(0.5, 63.0, 0.5);
                 environmentPrepared = true;
                 System.out.println("[PRINTER_CI_TEST] LOCAL_WORLD_PREPARED player="
                         + serverPlayer.getUUID() + " support=" + SUPPORT);
@@ -340,8 +340,8 @@ public final class PrinterCiTestHarness {
         LitematicaBlockStateContainer container = new LitematicaBlockStateContainer(1, 3, 1);
         BlockState observer = Blocks.OBSERVER.defaultBlockState()
                 .setValue(ObserverBlock.FACING, Direction.UP);
-        container.set(0, 0, 0, Blocks.STONE.defaultBlockState());
         container.set(0, 1, 0, observer);
+        container.set(0, 2, 0, Blocks.STONE.defaultBlockState());
 
         long now = System.currentTimeMillis();
         CompoundData metadata = new CompoundData();
