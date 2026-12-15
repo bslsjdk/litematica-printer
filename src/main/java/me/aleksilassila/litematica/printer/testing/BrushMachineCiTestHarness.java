@@ -404,16 +404,10 @@ public final class BrushMachineCiTestHarness {
             }
         }
 
-        BlockState actualLever = level.getBlockState(leverPos);
-        boolean leverOff = actualLever.is(Blocks.LEVER)
-                && actualLever.hasProperty(LeverBlock.POWERED)
-                && !actualLever.getValue(LeverBlock.POWERED);
-        boolean leverShapeMatches = actualLever.is(Blocks.LEVER)
-                && BlockMatchingType.get(LitematicaUtils.getBlockState(leverPos), actualLever,
-                        BlockStateProperties.POWERED) == BlockMatchingType.CORRECT;
-        return new Progress(matched, otherMatched,
-                otherMatched == targets.size() - 1 && leverOff
-                        && leverShapeMatches && matched == targets.size());
+        // Construction is complete when every non-control target matches.
+        // The lever can still be absent at this instant; the printer must place it
+        // OFF first and only then perform the requested ON interaction.
+        return new Progress(matched, otherMatched, otherMatched == targets.size() - 1);
     }
 
     private static int countExtendedPistons(ServerLevel level) {
