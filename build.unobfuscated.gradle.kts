@@ -84,8 +84,7 @@ loom {
         if (printerCiTest) add("-Dlitematica.printer.ciTest=true")
         if (schematicCorpusTest) add("-Dlitematica.printer.corpusTest=true")
     }
-    val programArgs = listOf("--width", "1280", "--height", "720", "--username", "PrinterTest") +
-            if (printerCiTest) listOf("--quickPlayMultiplayer", "127.0.0.1:25565") else emptyList()
+    val programArgs = listOf("--width", "1280", "--height", "720", "--username", "PrinterTest")
     runs {
         named("client") {
             generateRunConfig.set(true)
