@@ -8,7 +8,10 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.Vec3i;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -21,14 +24,13 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * CI-only parser regression test for a pinned, licensed schematic corpus.
+ * CI-only parser regression test for modern Litematica files.
  * Inert unless launched with -Dlitematica.printer.corpusTest=true.
- * It parses every file through Litematica's own loader, then counts actual
- * non-air states from the decoded LitematicaBlockStateContainer data.
+ * Loads each file through Litematica's real loader and counts decoded block states.
  */
 public final class SchematicCorpusCiHarness {
     private static final String PROPERTY = "litematica.printer.corpusTest";
-    private static final int EXPECTED_FILES = 7;
+    private static final int EXPECTED_FILES = 18;
     private static final long MAX_REGION_VOLUME = 8_000_000L;
     private static final AtomicBoolean REGISTERED = new AtomicBoolean();
     private static boolean completed;
@@ -40,16 +42,12 @@ public final class SchematicCorpusCiHarness {
         if (!Boolean.getBoolean(PROPERTY) || !REGISTERED.compareAndSet(false, true)) {
             return;
         }
-
         System.out.println("[SCHEMATIC_CORPUS] HARNESS_ARMED");
         ClientTickEvents.END_CLIENT_TICK.register(SchematicCorpusCiHarness::onClientTick);
     }
 
     private static void onClientTick(Minecraft client) {
-        if (completed) {
-            return;
-        }
-
+        if (completed) return;
         completed = true;
         run(client);
     }
@@ -57,19 +55,18 @@ public final class SchematicCorpusCiHarness {
     private static void run(Minecraft client) {
         Path directory = client.gameDirectory.toPath()
                 .resolve("schematics")
-                .resolve("corpus");
+                .resolve("ci-corpus");
         List<Path> files;
 
         try {
             if (!Files.isDirectory(directory)) {
-                fail("corpus directory does not exist: " + directory);
+                fail("modern Litematica corpus directory does not exist: " + directory);
                 return;
             }
-
             try (var stream = Files.list(directory)) {
                 files = stream
                         .filter(Files::isRegularFile)
-                        .filter(SchematicCorpusCiHarness::isSupportedFile)
+                        .filter(path -> path.getFileName().toString().toLowerCase().endsWith(".litematic"))
                         .sorted(Comparator.comparing(path -> path.getFileName().toString()))
                         .toList();
             }
@@ -81,6 +78,11 @@ public final class SchematicCorpusCiHarness {
         List<String> reportEntries = new ArrayList<>();
         int passed = 0;
         int failed = 0;
+        long corpusWaterSources = 0;
+        long corpusFlowingWater = 0;
+        long corpusWaterlogged = 0;
+        long corpusLavaSources = 0;
+        long corpusFlowingLava = 0;
 
         for (Path file : files) {
             try {
@@ -94,7 +96,6 @@ public final class SchematicCorpusCiHarness {
                         || enclosingSize.getY() <= 0 || enclosingSize.getZ() <= 0) {
                     throw new IllegalStateException("invalid enclosing size: " + enclosingSize);
                 }
-
                 int regions = schematic.getSubRegionCount();
                 if (regions <= 0) {
                     throw new IllegalStateException("schematic has no regions");
@@ -102,6 +103,12 @@ public final class SchematicCorpusCiHarness {
 
                 long totalVolume = 0;
                 long totalNonAir = 0;
+                long waterSources = 0;
+                long flowingWater = 0;
+                long waterlogged = 0;
+                long lavaSources = 0;
+                long flowingLava = 0;
+                long observers = 0;
                 Set<Block> uniqueBlocks = new HashSet<>();
                 List<String> regionReports = new ArrayList<>();
 
@@ -123,6 +130,12 @@ public final class SchematicCorpusCiHarness {
                     totalVolume += volume;
 
                     long regionNonAir = 0;
+                    long regionWaterSources = 0;
+                    long regionFlowingWater = 0;
+                    long regionWaterlogged = 0;
+                    long regionLavaSources = 0;
+                    long regionFlowingLava = 0;
+
                     for (int y = 0; y < size.getY(); y++) {
                         for (int z = 0; z < size.getZ(); z++) {
                             for (int x = 0; x < size.getX(); x++) {
@@ -131,15 +144,41 @@ public final class SchematicCorpusCiHarness {
                                     regionNonAir++;
                                     uniqueBlocks.add(state.getBlock());
                                 }
+
+                                if (state.is(Blocks.WATER)) {
+                                    int level = state.getValue(LiquidBlock.LEVEL);
+                                    if (level == 0) regionWaterSources++;
+                                    else regionFlowingWater++;
+                                } else if (state.is(Blocks.LAVA)) {
+                                    int level = state.getValue(LiquidBlock.LEVEL);
+                                    if (level == 0) regionLavaSources++;
+                                    else regionFlowingLava++;
+                                }
+
+                                if (state.hasProperty(BlockStateProperties.WATERLOGGED)
+                                        && state.getValue(BlockStateProperties.WATERLOGGED)) {
+                                    regionWaterlogged++;
+                                }
                             }
                         }
                     }
+
                     totalNonAir += regionNonAir;
+                    waterSources += regionWaterSources;
+                    flowingWater += regionFlowingWater;
+                    waterlogged += regionWaterlogged;
+                    lavaSources += regionLavaSources;
+                    flowingLava += regionFlowingLava;
                     regionReports.add("{"
                             + "\"name\":\"" + json(regionName) + "\","
                             + "\"size\":[" + size.getX() + "," + size.getY() + "," + size.getZ() + "],"
                             + "\"volume\":" + volume + ","
-                            + "\"non_air_blocks\":" + regionNonAir
+                            + "\"non_air_blocks\":" + regionNonAir + ","
+                            + "\"water_source\":" + regionWaterSources + ","
+                            + "\"water_flowing\":" + regionFlowingWater + ","
+                            + "\"waterlogged_blocks\":" + regionWaterlogged + ","
+                            + "\"lava_source\":" + regionLavaSources + ","
+                            + "\"lava_flowing\":" + regionFlowingLava
                             + "}");
                 }
 
@@ -148,26 +187,42 @@ public final class SchematicCorpusCiHarness {
                 }
 
                 int metadataBlocks = schematic.getMetadata().getTotalBlocks();
-                String title = schematic.getMetadata().getName();
+                String title = String.valueOf(schematic.getMetadata().getName());
                 String record = "{"
                         + "\"file\":\"" + json(file.getFileName().toString()) + "\","
                         + "\"title\":\"" + json(title) + "\","
-                        + "\"format\":\"" + json(extension(file)) + "\","
+                        + "\"format\":\"litematic\","
                         + "\"regions\":" + regions + ","
                         + "\"volume\":" + totalVolume + ","
                         + "\"metadata_blocks\":" + metadataBlocks + ","
                         + "\"actual_non_air_blocks\":" + totalNonAir + ","
                         + "\"unique_block_types\":" + uniqueBlocks.size() + ","
+                        + "\"water_source\":" + waterSources + ","
+                        + "\"water_flowing\":" + flowingWater + ","
+                        + "\"waterlogged_blocks\":" + waterlogged + ","
+                        + "\"lava_source\":" + lavaSources + ","
+                        + "\"lava_flowing\":" + flowingLava + ","
                         + "\"data_version\":" + schematic.getMetadata().getMinecraftDataVersion() + ","
                         + "\"region_details\":[" + String.join(",", regionReports) + "]"
                         + "}";
                 reportEntries.add(record);
                 passed++;
+                corpusWaterSources += waterSources;
+                corpusFlowingWater += flowingWater;
+                corpusWaterlogged += waterlogged;
+                corpusLavaSources += lavaSources;
+                corpusFlowingLava += flowingLava;
+
                 System.out.println("[SCHEMATIC_CORPUS] PASS file=" + file.getFileName()
                         + " regions=" + regions
                         + " volume=" + totalVolume
                         + " non_air_blocks=" + totalNonAir
                         + " unique_block_types=" + uniqueBlocks.size()
+                        + " water_source=" + waterSources
+                        + " water_flowing=" + flowingWater
+                        + " waterlogged_blocks=" + waterlogged
+                        + " lava_source=" + lavaSources
+                        + " lava_flowing=" + flowingLava
                         + " metadata_blocks=" + metadataBlocks);
             } catch (Throwable throwable) {
                 failed++;
@@ -178,11 +233,20 @@ public final class SchematicCorpusCiHarness {
             }
         }
 
-        String report = "{\"expected\":" + EXPECTED_FILES
-                + ",\"found\":" + files.size()
-                + ",\"passed\":" + passed
-                + ",\"failed\":" + failed
-                + ",\"files\":[" + String.join(",", reportEntries) + "]}";
+        String report = "{"
+                + "\"expected\":" + EXPECTED_FILES + ","
+                + "\"found\":" + files.size() + ","
+                + "\"passed\":" + passed + ","
+                + "\"failed\":" + failed + ","
+                + "\"fluid_totals\":{"
+                + "\"water_source\":" + corpusWaterSources + ","
+                + "\"water_flowing\":" + corpusFlowingWater + ","
+                + "\"waterlogged_blocks\":" + corpusWaterlogged + ","
+                + "\"lava_source\":" + corpusLavaSources + ","
+                + "\"lava_flowing\":" + corpusFlowingLava
+                + "},"
+                + "\"files\":[" + String.join(",", reportEntries) + "]"
+                + "}";
 
         try {
             Files.writeString(client.gameDirectory.toPath().resolve("schematic-corpus-report.json"), report);
@@ -193,23 +257,16 @@ public final class SchematicCorpusCiHarness {
 
         if (files.size() == EXPECTED_FILES && passed == EXPECTED_FILES && failed == 0) {
             System.out.println("[SCHEMATIC_CORPUS] PASS total=" + files.size()
-                    + " parsed=" + passed + " failed=0");
+                    + " parsed=" + passed + " failed=0"
+                    + " water_source=" + corpusWaterSources
+                    + " water_flowing=" + corpusFlowingWater
+                    + " waterlogged_blocks=" + corpusWaterlogged
+                    + " lava_source=" + corpusLavaSources
+                    + " lava_flowing=" + corpusFlowingLava);
         } else {
             System.out.println("[SCHEMATIC_CORPUS] FAIL_SUMMARY expected=" + EXPECTED_FILES
                     + " found=" + files.size() + " parsed=" + passed + " failed=" + failed);
         }
-    }
-
-    private static boolean isSupportedFile(Path path) {
-        String name = path.getFileName().toString().toLowerCase();
-        return name.endsWith(".litematic") || name.endsWith(".schem")
-                || name.endsWith(".schematic") || name.endsWith(".nbt");
-    }
-
-    private static String extension(Path path) {
-        String name = path.getFileName().toString();
-        int index = name.lastIndexOf('.');
-        return index >= 0 ? name.substring(index + 1) : "";
     }
 
     private static String json(String value) {
