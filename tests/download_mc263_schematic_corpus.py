@@ -242,7 +242,7 @@ def decode_palette_counts(long_array: NbtArray, volume: int, bits: int) -> list[
 def analyse_schematic(path: Path, asset: dict[str, Any]) -> dict[str, Any]:
     root = load_gzipped_nbt(path)
     version = integer(root, "Version", -1)
-    if version < 1 or version > 6:
+    if version < 1 or version > 7:
         raise CorpusError(f"unsupported or missing Litematica schematic version: {version}")
 
     metadata = root.get("Metadata")
