@@ -102,7 +102,7 @@ jobs:
           cat > server.properties <<'EOF'
           server-ip=127.0.0.1
           server-port=25565
-          online-mode=false
+          online-mode=true
           enable-rcon=true
           rcon.port=25575
           rcon.password=ci-observer-smoke
