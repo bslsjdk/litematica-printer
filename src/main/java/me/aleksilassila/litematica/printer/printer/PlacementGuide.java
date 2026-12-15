@@ -80,10 +80,13 @@ public class PlacementGuide {
     @SuppressWarnings("EnhancedSwitchMigration")
     private @Nullable Action buildAction(SchematicBlockContext ctx, ClassHook requiredType, BlockMatchingType state, AtomicReference<Boolean> skip) {
         // 跳过含水方块
-        if (Configs.Print.SKIP_WATERLOGGED_BLOCK.getBooleanValue() && (BlockUtils.needsWater(ctx.requiredState) || BlockUtils.isLiveCoral(ctx.requiredState))) {
+        if (Configs.Print.SKIP_WATERLOGGED_BLOCK.getBooleanValue()
+                && !(ctx.requiredState.getBlock() instanceof LiquidBlock)
+                && (BlockUtils.needsWater(ctx.requiredState) || BlockUtils.isLiveCoral(ctx.requiredState))) {
             return null;
         }
         if (Configs.Print.PRINT_ICE_FOR_WATER.getBooleanValue()
+                && !(ctx.requiredState.getBlock() instanceof LiquidBlock)
                 && BlockUtils.needsWater(ctx.requiredState)) {
             // 已有水：直接放置含水方块
             if (BlockUtils.isWaterSource(ctx.currentState) || BlockUtils.isWaterlogged(ctx.currentState)) {
@@ -136,6 +139,25 @@ public class PlacementGuide {
     /*** 缺失方块：实际位置为空，或当前方块在可替换列表中且启用了替换功能 ***/
     private @Nullable Action buildActionMissingBlock(SchematicBlockContext ctx, ClassHook requiredType, AtomicReference<Boolean> skip) {
         switch (requiredType) {
+            case LIQUID -> {
+                // Flowing states are produced by Minecraft's fluid simulation.
+                // A bucket can only install a source, never an arbitrary level.
+                var fluidState = ctx.requiredState.getFluidState();
+                if (!fluidState.isSource()) {
+                    return null;
+                }
+                if (fluidState.getType() == Fluids.WATER) {
+                    return new Action()
+                            .setItem(Items.WATER_BUCKET)
+                            .setRequiresSupport();
+                }
+                if (fluidState.getType() == Fluids.LAVA) {
+                    return new Action()
+                            .setItem(Items.LAVA_BUCKET)
+                            .setRequiresSupport();
+                }
+                return null;
+            }
             case TALL_GRASS -> {
                 // 高草/高蕨在生存中无对应物品，先放矮方块，再骨粉催熟
                 if (!isTallGrassOrFern(ctx.requiredState)) {
@@ -817,6 +839,11 @@ public class PlacementGuide {
         }
 
         switch (requiredType) {
+            case LIQUID -> {
+                // Never break or bucket-replace a fluid merely to force a level.
+                // The simulation may still turn the current state into the target.
+                return null;
+            }
             case TALL_GRASS -> {
                 if (!isTallGrassOrFern(ctx.requiredState)) {
                     skip.set(true);
@@ -1416,7 +1443,8 @@ public class PlacementGuide {
         FARMLAND(FarmBlock.class),              // 耕地
         DIRT_PATH(DirtPathBlock.class),         // 土径
         NETHER_PORTAL(NetherPortalBlock.class), // 下界传送门
-        SKIP(SkullBlock.class, LiquidBlock.class, BubbleColumnBlock.class), // 跳过
+        LIQUID(LiquidBlock.class), // 独立水/岩浆源；流动状态由游戏流体模拟产生
+        SKIP(SkullBlock.class, BubbleColumnBlock.class), // 跳过
         DEFAULT; // 默认
 
         private final Class<?>[] classes;
