@@ -58,7 +58,7 @@
       "source_commit": "f37a6f3f45a4b3acf33dfcd194029dd92fd2b677",
       "source_path": "schematics/cobblestone_generator.schem",
       "size_bytes": 307,
-      "git_blob_sha1": "bf4b93e3264ea08edeba536bf7c199aa8158035",
+      "git_blob_sha1": "bf4b93e3264ea08edeba536bf7c199aa8158035d",
       "license": "CC0-1.0",
       "attribution": "erenemrearik / skyfarm"
     },
