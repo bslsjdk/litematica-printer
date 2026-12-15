@@ -688,7 +688,9 @@ public final class BrushMachineCiTestHarness {
         Configs.Core.WORK_SWITCH.setBooleanValue(true);
         Configs.Print.ENABLED.setBooleanValue(true);
         Configs.Print.PRINT_ICE_FOR_WATER.setBooleanValue(false);
-        Configs.Print.PLACE_IN_AIR.setBooleanValue(false);
+        // Match the mod's default: non-support actions may target their own air cell.
+        // Actions marked requiresSupport still use a real neighboring support face.
+        Configs.Print.PLACE_IN_AIR.setBooleanValue(true);
         Configs.Print.BREAK_EXTRA_BLOCK.setBooleanValue(false);
         Configs.Print.BREAK_WRONG_BLOCK.setBooleanValue(false);
         Configs.Print.BREAK_WRONG_STATE_BLOCK.setBooleanValue(false);
@@ -702,6 +704,7 @@ public final class BrushMachineCiTestHarness {
         client.player.getAbilities().flying = true;
 
         System.out.println("[BRUSH_MACHINE_CI] PICK_BLOCK_SLOTS_READY slots=" + pickableSlots
+                + " placeInAir=" + Configs.Print.PLACE_IN_AIR.getBooleanValue()
                 + " skipped=[minecraft:lever,minecraft:tnt]");
     }
 
