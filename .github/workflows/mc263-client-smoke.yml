@@ -84,7 +84,7 @@ jobs:
 
       - name: Assert that Minecraft, Fabric, Litematica and Printer initialized
         run: |
-          LOG="run/client/logs/latest.log"
+          LOG="versions/26.3/run/logs/latest.log"
           if [ ! -f "$LOG" ]; then
             find . -path '*/logs/latest.log' -print
             echo "Minecraft client log was not created"
