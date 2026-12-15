@@ -63,6 +63,8 @@ public final class BrushMachineCiTestHarness {
     private static int ticks;
     private static int activationTick = -1;
     private static int postActivationTicks;
+    private static int maxExtendedPistonsAfterActivation;
+    private static int lastProgressLogTick;
     private static BlockPos marker;
     private static BlockPos leverPos;
     private static List<Target> targets = List.of();
@@ -142,14 +144,21 @@ public final class BrushMachineCiTestHarness {
             }
         } else {
             if (!readyBeforeActivation) {
-                fail("lever became powered before a complete 103/103 server-side construction"
+                fail("lever became powered before a complete server-side construction"
                         + "; matched_other=" + progress.otherMatched + "/" + (targets.size() - 1)
                         + "; lever=" + actualLever);
+                return;
+            }
+            if (BlockMatchingType.get(requiredLever, actualLever,
+                    BlockStateProperties.POWERED) != BlockMatchingType.CORRECT) {
+                fail("lever activated with incorrect face/facing state: required="
+                        + requiredLever + " actual=" + actualLever);
                 return;
             }
             if (activationTick < 0) {
                 activationTick = ticks;
                 postActivationTicks = 0;
+                maxExtendedPistonsAfterActivation = 0;
                 System.out.println("[BRUSH_MACHINE_CI] SERVER_LEVER_ACTIVATED"
                         + " required=" + requiredLever
                         + " actual=" + actualLever
@@ -160,18 +169,29 @@ public final class BrushMachineCiTestHarness {
 
         if (activationTick >= 0) {
             postActivationTicks++;
+            maxExtendedPistonsAfterActivation = Math.max(
+                    maxExtendedPistonsAfterActivation, countExtendedPistons(serverLevel));
             if (postActivationTicks >= 20) {
-                int extendedPistons = countExtendedPistons(serverLevel);
+                int extendedPistonsAtFinish = countExtendedPistons(serverLevel);
                 int matchingAfterPower = inspect(serverLevel).matchedTotal;
                 terminal = true;
                 Configs.Core.WORK_SWITCH.setBooleanValue(false);
                 System.out.println("[BRUSH_MACHINE_CI] PASS_BRUSH_MACHINE"
                         + " constructed_before_activation=" + targets.size() + "/" + targets.size()
                         + " lever=powered"
-                        + " extended_pistons_after_20_ticks=" + extendedPistons
+                        + " max_extended_pistons=" + maxExtendedPistonsAfterActivation
+                        + " extended_pistons_at_finish=" + extendedPistonsAtFinish
                         + " post_activation_matching=" + matchingAfterPower + "/" + targets.size());
             }
             return;
+        }
+
+        if (ticks - lastProgressLogTick >= 200) {
+            lastProgressLogTick = ticks;
+            System.out.println("[BRUSH_MACHINE_CI] PROGRESS tick=" + ticks
+                    + " matched=" + progress.matchedTotal + "/" + targets.size()
+                    + " other=" + progress.otherMatched + "/" + (targets.size() - 1)
+                    + " lever=" + actualLever);
         }
 
         if (ticks >= MAX_TICKS) {
@@ -281,7 +301,7 @@ public final class BrushMachineCiTestHarness {
         }
         List<Target> levers = targets.stream().filter(t -> t.required().is(Blocks.LEVER)).toList();
         if (levers.size() != 1
-                || !levers.getFirst().required().getValue(LeverBlock.POWERED)) {
+                || !levers.get(0).required().getValue(LeverBlock.POWERED)) {
             throw new IllegalStateException("fixture must contain exactly one initially powered target lever: " + levers);
         }
         leverPos = levers.getFirst().pos();
@@ -385,7 +405,12 @@ public final class BrushMachineCiTestHarness {
         boolean leverOff = actualLever.is(Blocks.LEVER)
                 && actualLever.hasProperty(LeverBlock.POWERED)
                 && !actualLever.getValue(LeverBlock.POWERED);
-        return new Progress(matched, otherMatched, otherMatched == targets.size() - 1 && leverOff);
+        boolean leverShapeMatches = actualLever.is(Blocks.LEVER)
+                && BlockMatchingType.get(LitematicaUtils.getBlockState(leverPos), actualLever,
+                        BlockStateProperties.POWERED) == BlockMatchingType.CORRECT;
+        return new Progress(matched, otherMatched,
+                otherMatched == targets.size() - 1 && leverOff
+                        && leverShapeMatches && matched == targets.size());
     }
 
     private static int countExtendedPistons(ServerLevel level) {
