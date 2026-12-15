@@ -1,65 +1,150 @@
-name: MC 26.3 public schematic corpus validation
+name: MC 26.3 licensed schematic corpus parse test
 
 on:
   push:
     branches:
       - mc-26.3
     paths:
-      - "tests/mc263_schematic_corpus.json"
-      - "tests/download_mc263_schematic_corpus.py"
       - ".github/workflows/mc263-schematic-corpus.yml"
+      - "tests/schematic_corpus.json"
+      - "tests/download_schematic_corpus.py"
+      - "src/main/java/me/aleksilassila/litematica/printer/testing/SchematicCorpusCiHarness.java"
+      - "src/main/java/me/aleksilassila/litematica/printer/LitematicaPrinterMod.java"
+      - "build.unobfuscated.gradle.kts"
   workflow_dispatch:
 
 permissions:
   contents: read
+  packages: read
 
 concurrency:
   group: mc263-schematic-corpus-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  download-and-parse:
-    name: Download and decode 18 public Litematica schematics
+  parse:
+    name: Download and parse 10 pinned, licensed schematics in Minecraft 26.3
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
+    env:
+      GH_USERNAME: ${{ github.repository_owner }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      LIBGL_ALWAYS_SOFTWARE: "1"
     steps:
       - name: Checkout
         uses: actions/checkout@v6
 
-      - name: Set up Python 3.12
-        uses: actions/setup-python@v6
+      - name: Set up Java 25
+        uses: actions/setup-java@v5
         with:
-          python-version: "3.12"
+          distribution: liberica
+          java-version: "25"
+          cache: gradle
 
-      - name: Download and validate public .litematic files
+      - name: Download only pinned, licensed assets and verify Git blob hashes
         run: |
-          python3 -m py_compile tests/download_mc263_schematic_corpus.py
-          python3 tests/download_mc263_schematic_corpus.py \
-            --manifest tests/mc263_schematic_corpus.json \
-            --output build/ci-corpus \
-            --report build/reports/mc263-schematic-corpus.json
+          python3 -m py_compile tests/download_schematic_corpus.py
+          python3 tests/download_schematic_corpus.py
 
-      - name: Assert corpus coverage
+      - name: Confirm downloader fetched all manifest entries
         run: |
           python3 - <<'PY'
           import json
           from pathlib import Path
-          report = json.loads(Path("build/reports/mc263-schematic-corpus.json").read_text())
-          assert report["downloaded_count"] == 18, report
-          assert report["failed_count"] == 0, report
-          summary = report["summary"]
-          assert summary["assets_with_water"] > 0, summary
-          assert summary["assets_with_observers"] > 0, summary
-          assert summary["assets_with_trapdoors"] > 0, summary
-          assert any(item["actual_non_air_blocks"] >= 100_000 for item in report["downloaded"])
-          print(json.dumps(summary, indent=2))
+
+          manifest = json.loads(Path("tests/schematic_corpus.json").read_text())
+          report = json.loads(Path("versions/26.3/run/schematics/corpus/download-report.json").read_text())
+          assert len(manifest["assets"]) == 10, len(manifest["assets"])
+          assert len(report["files"]) == 10, report
+          assert report["failed"] == [], report["failed"]
+          print(f"Verified {len(report['files'])} files from pinned repositories.")
           PY
 
-      - name: Upload metadata-only corpus report
+      - name: Install headless display and Mesa software Vulkan
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb mesa-vulkan-drivers vulkan-tools libgl1-mesa-dri libglx-mesa0
+
+      - name: Verify software Vulkan
+        run: |
+          LVP_ICD="$(find /usr/share/vulkan/icd.d -maxdepth 1 -name 'lvp_icd*.json' -print -quit)"
+          test -n "$LVP_ICD"
+          xvfb-run -a -s "-screen 0 1280x720x24 +extension GLX +render -noreset" \
+            env SDL_VIDEO_FORCE_EGL=1 VK_ICD_FILENAMES="$LVP_ICD" VK_DRIVER_FILES="$LVP_ICD" \
+            vulkaninfo --summary
+
+      - name: Launch real Fabric client and wait for Litematica parser report
+        shell: bash
+        run: |
+          set -euo pipefail
+          LVP_ICD="$(find /usr/share/vulkan/icd.d -maxdepth 1 -name 'lvp_icd*.json' -print -quit)"
+          test -n "$LVP_ICD"
+
+          setsid xvfb-run -a -s "-screen 0 1280x720x24 +extension GLX +render -noreset" \
+            env SDL_VIDEO_FORCE_EGL=1 LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
+            VK_ICD_FILENAMES="$LVP_ICD" VK_DRIVER_FILES="$LVP_ICD" \
+            ./gradlew -PschematicCorpusTest=true :26.3:runClient --no-daemon --stacktrace \
+            > client-console.log 2>&1 &
+          CLIENT_PID=$!
+
+          cleanup() {
+            kill -- "-$CLIENT_PID" 2>/dev/null || true
+            wait "$CLIENT_PID" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          PASS=0
+          for i in $(seq 1 330); do
+            if grep -Fq "[SCHEMATIC_CORPUS] PASS total=10 parsed=10 failed=0" client-console.log versions/26.3/run/logs/latest.log 2>/dev/null; then
+              PASS=1
+              break
+            fi
+            if grep -Fq "[SCHEMATIC_CORPUS] FAIL_SUMMARY" client-console.log versions/26.3/run/logs/latest.log 2>/dev/null; then
+              echo "Schematic corpus parser reported failures"
+              cat versions/26.3/run/schematic-corpus-report.json || true
+              tail -n 300 client-console.log || true
+              cat versions/26.3/run/logs/latest.log || true
+              exit 1
+            fi
+            if ! kill -0 "$CLIENT_PID" 2>/dev/null; then
+              echo "Fabric client exited before parser report"
+              tail -n 300 client-console.log || true
+              cat versions/26.3/run/logs/latest.log || true
+              exit 1
+            fi
+            sleep 1
+          done
+
+          if [ "$PASS" -ne 1 ]; then
+            echo "Timed out waiting for the 10-file parser result"
+            tail -n 300 client-console.log || true
+            cat versions/26.3/run/logs/latest.log || true
+            exit 1
+          fi
+
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          report = json.loads(Path("versions/26.3/run/schematic-corpus-report.json").read_text())
+          assert report["expected"] == 10, report
+          assert report["found"] == 10, report
+          assert report["passed"] == 10, report
+          assert report["failed"] == 0, report
+          print(json.dumps(report, indent=2, ensure_ascii=False))
+          PY
+          echo "PASS: all 10 pinned corpus files parsed in the real Minecraft 26.3 client"
+
+      - name: Upload parser report and client logs
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: mc263-schematic-corpus-report
-          path: build/reports/mc263-schematic-corpus.json
-          if-no-files-found: error
-          retention-days: 30
+          path: |
+            client-console.log
+            versions/26.3/run/logs/
+            versions/26.3/run/crash-reports/
+            versions/26.3/run/schematic-corpus-report.json
+            versions/26.3/run/schematics/corpus/download-report.json
+          if-no-files-found: warn
+          retention-days: 14
