@@ -78,6 +78,7 @@ public final class BrushMachineCiTestHarness {
     private static int safeApproachIndex;
     private static boolean started;
     private static boolean reachabilityLogged;
+    private static int approachSettleTicks;
     private static boolean terminal;
     private static int syncTicks;
     private static int ticks;
@@ -164,7 +165,9 @@ public final class BrushMachineCiTestHarness {
             return;
         }
 
-        if (!reachabilityLogged) {
+        if (!reachabilityLogged && ++approachSettleTicks >= 5) {
+            // Let the final server teleport reach the client and allow one final
+            // Module tick to publish the scan box before comparing its coverage.
             logApproachReachability(client, "COMPLETE");
             reachabilityLogged = true;
         }
