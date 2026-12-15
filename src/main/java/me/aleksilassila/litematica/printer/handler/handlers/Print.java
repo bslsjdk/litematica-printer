@@ -152,7 +152,7 @@ public class Print extends Module {
         if (required.getBlock() instanceof LiquidBlock) {
             var fluid = required.getFluidState();
             if (fluid.getType() == Fluids.WATER) {
-                waterStageTargets.add(pos.immutable());
+                registerWaterStageTarget(pos);
                 return fluid.isSource() ? 2 : 3;
             }
             if (fluid.getType() == Fluids.LAVA) return fluid.isSource() ? 4 : 5;
@@ -165,11 +165,19 @@ public class Print extends Module {
         if (waterEnvironment) {
             if (!(Configs.Print.SKIP_WATERLOGGED_BLOCK.getBooleanValue()
                     && BlockUtils.isWaterlogged(required))) {
-                waterStageTargets.add(pos.immutable());
+                registerWaterStageTarget(pos);
             }
             return 1;
         }
         return 0;
+    }
+
+    private void registerWaterStageTarget(BlockPos pos) {
+        if (waterStageTargets.add(pos.immutable())) {
+            // A new target may arrive while the previous readiness result is cached
+            // for this tick. Invalidate it immediately so lava cannot pass early.
+            waterStageReadinessTick = Long.MIN_VALUE;
+        }
     }
 
     private void ensureWaterStageIndexScope() {
@@ -348,6 +356,9 @@ public class Print extends Module {
     public void resetScanState() {
         super.resetScanState();
         clearWaterWait();
+        waterStageTargets.clear();
+        waterStageReadinessTick = Long.MIN_VALUE;
+        waterStageReady = false;
     }
 
     private void queueIceBreakAndWait(BlockPos pos) {
