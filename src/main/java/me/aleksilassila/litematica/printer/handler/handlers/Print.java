@@ -440,6 +440,8 @@ public class Print extends Module {
                             + " result=" + ActionManager.INSTANCE.lastInteractionResult
                             + " hitTarget=" + ActionManager.INSTANCE.lastDispatchedTarget
                             + " hitSide=" + ActionManager.INSTANCE.lastDispatchedSide
+                            + " clientHand=" + player.getMainHandItem()
+                            + " selectedSlot=" + InventoryUtils.getSelectedSlot(player.getInventory())
                             + " before=" + fluidActionBefore
                             + " after=" + level.getBlockState(blockPos));
                 }
