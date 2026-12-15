@@ -78,7 +78,7 @@ jobs:
               "lava_source": 1,
               "lava_flowing": 8,
               "observer_blocks": 6,
-              "trapdoors": 1,
+              "trapdoors": 2,
               "leaves": 19,
           }, fixture_report
           for item in report["downloaded"]:
