@@ -2,6 +2,7 @@ package me.aleksilassila.litematica.printer;
 
 import fi.dy.masa.malilib.event.InitializationHandler;
 import me.aleksilassila.litematica.printer.testing.PrinterCiTestHarness;
+import me.aleksilassila.litematica.printer.testing.SchematicCorpusCiHarness;
 import me.aleksilassila.litematica.printer.utils.RemoteContainerUtils;
 import net.fabricmc.api.ClientModInitializer;
 
@@ -11,5 +12,6 @@ public class LitematicaPrinterMod implements ClientModInitializer {
         RemoteContainerUtils.init();
         InitializationHandler.getInstance().registerInitializationHandler(new InitHandler());
         PrinterCiTestHarness.init();
+        SchematicCorpusCiHarness.init();
     }
 }
