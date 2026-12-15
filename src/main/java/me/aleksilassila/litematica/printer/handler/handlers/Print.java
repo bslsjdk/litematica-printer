@@ -193,8 +193,6 @@ public class Print extends Module {
                     SubRegionPlacement.RequiredEnabled.PLACEMENT_ENABLED);
             boolean containsTnt = false;
             for (Box regionBox : regionBoxes.values()) {
-                BlockPos first = regionBox.getPos1();
-                BlockPos second = regionBox.getPos2();
                 if (contains(regionBox, tntPos)) {
                     containsTnt = true;
                     break;
@@ -274,7 +272,7 @@ public class Print extends Module {
         }
         return true;
     }
-
+    //#endif
 
     @Override
     public boolean isCorrectBlock(BlockPos pos) {
