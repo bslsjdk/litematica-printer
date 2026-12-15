@@ -9,9 +9,7 @@ import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.enums.BlockMatchingType;
 import me.aleksilassila.litematica.printer.enums.HighlightType;
 import me.aleksilassila.litematica.printer.handler.Module;
-import me.aleksilassila.litematica.printer.handler.ModuleManager;
 import me.aleksilassila.litematica.printer.interfaces.Implementation;
-import me.aleksilassila.litematica.printer.search.SearchScheduler;
 import me.aleksilassila.litematica.printer.printer.*;
 import me.aleksilassila.litematica.printer.printer.action.Action;
 import me.aleksilassila.litematica.printer.printer.ActionManager;
@@ -23,7 +21,6 @@ import net.minecraft.core.Direction;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 //#if MC >= 260300
 //#endif
 import net.minecraft.world.level.material.Fluids;
@@ -81,28 +78,15 @@ public class Print extends Module {
     private static final int WAIT_ACK_GRACE_TICKS = 10;
     private int watingForWaterTicks;
 
-    // Explicit construction phases:
-    // 1) all structural blocks (waterlogged blocks may be dry during this phase),
-    // 2) waterlogged blocks and source water,
-    // 3) flowing water / water-dependent blocks, then
-    // 4) lava after every water target matches exactly.
+    // Phase membership is diagnostic only. A failed target must not hold the
+    // rest of the scan queue; the scheduler's stable priority ordering advances
+    // from structural blocks to water and then lava.
     private final Set<BlockPos> structuralStageTargets = ConcurrentHashMap.newKeySet();
     private final Set<BlockPos> waterloggedStageTargets = ConcurrentHashMap.newKeySet();
     private final Set<BlockPos> waterSourceStageTargets = ConcurrentHashMap.newKeySet();
     private final Set<BlockPos> waterStageTargets = ConcurrentHashMap.newKeySet();
     private volatile PrinterBox waterStageIndexBox;
     private volatile WorldSchematic waterStageIndexSchematic;
-    private volatile long structuralStageReadinessTick = Long.MIN_VALUE;
-    private volatile boolean structuralStageReady;
-    private volatile long waterloggedStageReadinessTick = Long.MIN_VALUE;
-    private volatile boolean waterloggedStageReady;
-    private volatile long waterSourceStageReadinessTick = Long.MIN_VALUE;
-    private volatile boolean waterSourceStageReady;
-    private volatile long waterStageReadinessTick = Long.MIN_VALUE;
-    private volatile boolean waterStageReady;
-    private long diagStructuralGate;
-    private long diagWaterloggedGate;
-    private long diagWaterSourceGate;
 
 
     public Print() {
@@ -138,58 +122,6 @@ public class Print extends Module {
             return false;
         }
 
-
-        boolean waterloggedTarget = BlockUtils.isWaterlogged(required)
-                && !Configs.Print.SKIP_WATERLOGGED_BLOCK.getBooleanValue();
-        boolean waterDependentTarget = !(required.getBlock() instanceof LiquidBlock)
-                && BlockUtils.needsWater(required)
-                && !Configs.Print.SKIP_WATERLOGGED_BLOCK.getBooleanValue();
-
-        // Phase 1 barrier: waterlogged blocks are first placed dry, but their
-        // bucket interaction is withheld until every structural target discovered
-        // in the current scan has reached its required non-fluid block state.
-        if (waterloggedTarget
-                && current.getBlock() == required.getBlock()
-                && current.hasProperty(BlockStateProperties.WATERLOGGED)
-                && !current.getValue(BlockStateProperties.WATERLOGGED)
-                && (SearchScheduler.INSTANCE.isBusy() || !areStructuralStageTargetsReady())) {
-            if (CI_DIAGNOSTICS) diagStructuralGate++;
-            return false;
-        }
-
-        // Phase 2: only begin installing source water after all structural blocks
-        // and all waterlogged block interactions have completed.
-        if (required.getBlock() instanceof LiquidBlock
-                && required.getFluidState().getType() == Fluids.WATER
-                && (SearchScheduler.INSTANCE.isBusy()
-                    || !areStructuralStageTargetsReady()
-                    || !areWaterloggedStageTargetsReady())) {
-            if (CI_DIAGNOSTICS) diagWaterloggedGate++;
-            return false;
-        }
-
-        // Water-dependent non-liquid blocks (for example seagrass) are placed
-        // after source water exists. They remain part of the water stage for the
-        // final exact-state barrier before lava.
-        if (waterDependentTarget && !waterloggedTarget
-                && (SearchScheduler.INSTANCE.isBusy()
-                    || !areStructuralStageTargetsReady()
-                    || !areWaterSourceStageTargetsReady())) {
-            if (CI_DIAGNOSTICS) diagWaterSourceGate++;
-            return false;
-        }
-
-        // Lava is the final construction phase. Keep it blocked until every
-        // waterlogged/water-environment/source/flow target seen in the scan
-        // has reached its exact schematic state in the live world.
-        if (required.getBlock() instanceof LiquidBlock
-                && required.getFluidState().getType() == Fluids.LAVA
-                && (SearchScheduler.INSTANCE.isBusy()
-                    || !areStructuralStageTargetsReady()
-                    || !areWaterStageTargetsReady())) {
-            if (CI_DIAGNOSTICS) diagLavaGate++;
-            return false;
-        }
 
         // 如果原理图为空气且不破坏多余方块，则无法处理
         if (required.isAir()) {
@@ -305,27 +237,19 @@ public class Print extends Module {
     }
 
     private void registerStructuralStageTarget(BlockPos pos) {
-        if (structuralStageTargets.add(pos.immutable())) {
-            structuralStageReadinessTick = Long.MIN_VALUE;
-        }
+        structuralStageTargets.add(pos.immutable());
     }
 
     private void registerWaterloggedStageTarget(BlockPos pos) {
-        if (waterloggedStageTargets.add(pos.immutable())) {
-            waterloggedStageReadinessTick = Long.MIN_VALUE;
-        }
+        waterloggedStageTargets.add(pos.immutable());
     }
 
     private void registerWaterSourceStageTarget(BlockPos pos) {
-        if (waterSourceStageTargets.add(pos.immutable())) {
-            waterSourceStageReadinessTick = Long.MIN_VALUE;
-        }
+        waterSourceStageTargets.add(pos.immutable());
     }
 
     private void registerWaterStageTarget(BlockPos pos) {
-        if (waterStageTargets.add(pos.immutable())) {
-            waterStageReadinessTick = Long.MIN_VALUE;
-        }
+        waterStageTargets.add(pos.immutable());
     }
 
     private void ensureWaterStageIndexScope() {
@@ -342,101 +266,8 @@ public class Print extends Module {
             waterloggedStageTargets.clear();
             waterSourceStageTargets.clear();
             waterStageTargets.clear();
-            structuralStageReadinessTick = Long.MIN_VALUE;
-            structuralStageReady = false;
-            waterloggedStageReadinessTick = Long.MIN_VALUE;
-            waterloggedStageReady = false;
-            waterSourceStageReadinessTick = Long.MIN_VALUE;
-            waterSourceStageReady = false;
-            waterStageReadinessTick = Long.MIN_VALUE;
-            waterStageReady = false;
         }
     }
-
-    private boolean isStructuralStateReady(BlockState required, BlockState actual) {
-        if (required.equals(actual)) return true;
-        if (!BlockUtils.isWaterlogged(required)
-                || actual.getBlock() != required.getBlock()
-                || !actual.hasProperty(BlockStateProperties.WATERLOGGED)
-                || actual.getValue(BlockStateProperties.WATERLOGGED)) {
-            return false;
-        }
-        return required.setValue(BlockStateProperties.WATERLOGGED, false).equals(actual);
-    }
-
-    private boolean areStructuralStageTargetsReady() {
-        ensureWaterStageIndexScope();
-        long tick = ModuleManager.getCurrentHandlerTime();
-        if (structuralStageReadinessTick == tick) return structuralStageReady;
-
-        boolean ready = true;
-        for (BlockPos target : structuralStageTargets) {
-            BlockState required = LitematicaUtils.getBlockState(target);
-            if (!isStructuralStateReady(required, level.getBlockState(target))) {
-                ready = false;
-                break;
-            }
-        }
-        structuralStageReady = ready;
-        structuralStageReadinessTick = tick;
-        return ready;
-    }
-
-    private boolean areWaterloggedStageTargetsReady() {
-        ensureWaterStageIndexScope();
-        long tick = ModuleManager.getCurrentHandlerTime();
-        if (waterloggedStageReadinessTick == tick) return waterloggedStageReady;
-
-        boolean ready = true;
-        for (BlockPos target : waterloggedStageTargets) {
-            BlockState required = LitematicaUtils.getBlockState(target);
-            if (!required.equals(level.getBlockState(target))) {
-                ready = false;
-                break;
-            }
-        }
-        waterloggedStageReady = ready;
-        waterloggedStageReadinessTick = tick;
-        return ready;
-    }
-
-    private boolean areWaterSourceStageTargetsReady() {
-        ensureWaterStageIndexScope();
-        long tick = ModuleManager.getCurrentHandlerTime();
-        if (waterSourceStageReadinessTick == tick) return waterSourceStageReady;
-
-        boolean ready = true;
-        for (BlockPos target : waterSourceStageTargets) {
-            BlockState required = LitematicaUtils.getBlockState(target);
-            if (!required.equals(level.getBlockState(target))) {
-                ready = false;
-                break;
-            }
-        }
-        waterSourceStageReady = ready;
-        waterSourceStageReadinessTick = tick;
-        return ready;
-    }
-
-    private boolean areWaterStageTargetsReady() {
-        ensureWaterStageIndexScope();
-        long tick = ModuleManager.getCurrentHandlerTime();
-        if (waterStageReadinessTick == tick) return waterStageReady;
-
-        boolean ready = true;
-        for (BlockPos target : waterStageTargets) {
-            BlockState required = LitematicaUtils.getBlockState(target);
-            if (!required.equals(level.getBlockState(target))) {
-                ready = false;
-                break;
-            }
-        }
-
-        waterStageReady = ready;
-        waterStageReadinessTick = tick;
-        return ready;
-    }
-
 
     @Override
     @Nullable
@@ -645,16 +476,9 @@ public class Print extends Module {
                 + ",lookWait=" + diagLookWait
                 + ",actionCalls=" + diagActionCalls
                 + ",structuralTargets=" + structuralStageTargets.size()
-                + ",structuralReady=" + structuralStageReady
-                + ",structuralGate=" + diagStructuralGate
                 + ",waterloggedTargets=" + waterloggedStageTargets.size()
-                + ",waterloggedReady=" + waterloggedStageReady
-                + ",waterloggedGate=" + diagWaterloggedGate
                 + ",waterSources=" + waterSourceStageTargets.size()
-                + ",waterSourceReady=" + waterSourceStageReady
-                + ",waterSourceGate=" + diagWaterSourceGate
                 + ",waterTargets=" + waterStageTargets.size()
-                + ",waterReady=" + waterStageReady
                 + "}";
     }
 
@@ -666,14 +490,6 @@ public class Print extends Module {
         waterloggedStageTargets.clear();
         waterSourceStageTargets.clear();
         waterStageTargets.clear();
-        structuralStageReadinessTick = Long.MIN_VALUE;
-        structuralStageReady = false;
-        waterloggedStageReadinessTick = Long.MIN_VALUE;
-        waterloggedStageReady = false;
-        waterSourceStageReadinessTick = Long.MIN_VALUE;
-        waterSourceStageReady = false;
-        waterStageReadinessTick = Long.MIN_VALUE;
-        waterStageReady = false;
     }
 
     private void queueIceBreakAndWait(BlockPos pos) {
