@@ -43,6 +43,8 @@ public class Print extends Module {
     private long diagAllowed;
     private long diagNoValidSide;
     private long diagMissingItems;
+    private final Map<String, Integer> diagNoSideByBlock = new TreeMap<>();
+    private final Set<String> diagNoSideSamples = new LinkedHashSet<>();
     private long diagRemoteWait;
     private long diagLookWait;
     private long diagActionCalls;
@@ -341,7 +343,10 @@ public class Print extends Module {
         }
         Direction side = action.getValidSide(level, blockPos);
         if (side == null) {
-            if (CI_DIAGNOSTICS) diagNoValidSide++;
+            if (CI_DIAGNOSTICS) {
+                diagNoValidSide++;
+                recordNoSideDiagnostic(blockPos, action);
+            }
             addHighlight(blockPos, HighlightType.FAILED);
             return;
         }
@@ -404,6 +409,45 @@ public class Print extends Module {
             addHighlight(blockPos, HighlightType.ADJUST);
     }
 
+    private void recordNoSideDiagnostic(BlockPos pos, Action action) {
+        String requiredId = BlockUtils.getKeyString(ctx.requiredState.getBlock());
+        diagNoSideByBlock.merge(requiredId, 1, Integer::sum);
+        if (diagNoSideSamples.size() >= 12) return;
+
+        StringBuilder neighbors = new StringBuilder();
+        int clickableSolid = 0;
+        int candidateFaces = 0;
+        int candidateFacesWithSupport = 0;
+        for (Direction direction : Direction.values()) {
+            boolean candidateFace = action.getSides().containsKey(direction);
+            if (candidateFace) candidateFaces++;
+            BlockPos neighborPos = pos.relative(direction);
+            BlockState neighbor = level.getBlockState(neighborPos);
+            boolean clickable = BlockUtils.canBeClicked(level, neighborPos);
+            boolean replaceable = BlockUtils.isReplaceable(neighbor);
+            boolean supportedFace = candidateFace && clickable && !replaceable;
+            if (clickable && !replaceable) clickableSolid++;
+            if (supportedFace) candidateFacesWithSupport++;
+            if (neighbors.length() > 0) neighbors.append(',');
+            neighbors.append(direction.name()).append('=')
+                    .append(BlockUtils.getKeyString(neighbor.getBlock()))
+                    .append("{candidate=").append(candidateFace)
+                    .append(",shape=").append(clickable)
+                    .append(",replaceable=").append(replaceable)
+                    .append('}');
+        }
+
+        diagNoSideSamples.add("pos=" + pos
+                + " required=" + ctx.requiredState
+                + " current=" + ctx.currentState
+                + " candidateSides=" + action.getSides().keySet()
+                + " candidateFaces=" + candidateFaces
+                + " candidateFacesWithSupport=" + candidateFacesWithSupport
+                + " clickableSolidNeighbors=" + clickableSolid
+                + " canSurvive=" + ctx.requiredState.canSurvive(level, pos)
+                + " neighbors=[" + neighbors + "]");
+    }
+
     @Override
     protected String getDiagnosticDetails() {
         if (!CI_DIAGNOSTICS) return "";
@@ -413,6 +457,8 @@ public class Print extends Module {
                 + ",skip=" + diagSkip
                 + ",air=" + diagAir
                 + ",noSide=" + diagNoValidSide
+                + ",noSideByBlock=" + diagNoSideByBlock
+                + ",noSideSamples=" + diagNoSideSamples
                 + ",missingItems=" + diagMissingItems
                 + ",remoteWait=" + diagRemoteWait
                 + ",lookWait=" + diagLookWait
