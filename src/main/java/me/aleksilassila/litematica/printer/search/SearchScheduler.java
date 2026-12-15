@@ -58,7 +58,16 @@ public final class SearchScheduler {
 
     // 工作池仍忙时返回 false，本轮不排队
     public boolean submit(List<SearchSpec> specs, int threads) {
-        if (specs == null || specs.isEmpty() || !busy.compareAndSet(false, true)) return false;
+        if (specs == null || specs.isEmpty()) return false;
+
+        // Never merge a fresh scan into an unconsumed round. Otherwise an old
+        // queue can occupy all 10k slots and reject newly discovered higher-priority
+        // candidates, breaking the construction phase ordering.
+        for (SearchSpec spec : specs) {
+            PositionQueue queue = queues.get(spec.moduleId());
+            if (queue != null && !queue.isEmpty()) return false;
+        }
+        if (!busy.compareAndSet(false, true)) return false;
 
         List<Tile> tiles = new ArrayList<>();
         for (SearchSpec spec : specs) addTiles(spec, tiles);
@@ -319,6 +328,10 @@ public final class SearchScheduler {
             present.remove(candidate.pos());
             size.decrementAndGet();
             return candidate.pos();
+        }
+
+        boolean isEmpty() {
+            return queue.isEmpty();
         }
 
         void clear() {
