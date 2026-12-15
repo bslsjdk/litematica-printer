@@ -42,11 +42,14 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+//#endif
+
 /**
  * Full-size regression for the uploaded 7x8x7 / 104-block brush-machine schematic.
  * The Printer places every block; only the integrated server's world is authoritative.
  */
 public final class BrushMachineCiTestHarness {
+    //#if MC >= 260300
     private static final String PROPERTY = "litematica.printer.brushMachineCiTest";
     private static final int MAX_TICKS = 7200;
     private static final BlockPos SCHEMATIC_ORIGIN = new BlockPos(8, 72, 8);
@@ -433,10 +436,8 @@ public final class BrushMachineCiTestHarness {
 
     private record Target(BlockPos pos, BlockState required) {}
     private record Progress(int matchedTotal, int otherMatched, boolean allOtherTargetsMatch) {}
+    //#else
+    //$ public static void init() {
+    //$ }
+    //#endif
 }
-//#else
-//$$ public final class BrushMachineCiTestHarness {
-//$$     public static void init() {
-//$$     }
-//$$ }
-//#endif
