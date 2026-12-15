@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - mc-26.3
+      - test/brush-machine-safe-approach
     paths:
       - ".github/workflows/mc263-schematic-corpus.yml"
       - "tests/mc263_schematic_corpus.json"
@@ -123,12 +124,21 @@ jobs:
 
           CORPUS_PASS=0
           PRINTER_PASS=0
+          APPROACH_PASS=0
+          DIAGNOSTICS_PASS=0
           for i in $(seq 1 900); do
             if grep -Fq "[SCHEMATIC_CORPUS] PASS total=18 parsed=18 failed=0 user_fluid_fixture=passed" client-console.log versions/26.3/run/logs/latest.log 2>/dev/null; then
               CORPUS_PASS=1
             fi
             if grep -Fq "[BRUSH_MACHINE_CI] PASS_FLUID_STABILITY" client-console.log versions/26.3/run/logs/latest.log 2>/dev/null; then
               PRINTER_PASS=1
+            fi
+            if grep -Fq "[BRUSH_MACHINE_CI] SAFE_APPROACH_COMPLETE" client-console.log versions/26.3/run/logs/latest.log 2>/dev/null \
+              && grep -Eq "\\[BRUSH_MACHINE_CI\\] APPROACH_REACHABILITY.*reachable=102/102" client-console.log versions/26.3/run/logs/latest.log 2>/dev/null; then
+              APPROACH_PASS=1
+            fi
+            if grep -Fq "[PRINTER_CI_DIAG]" client-console.log versions/26.3/run/logs/latest.log 2>/dev/null; then
+              DIAGNOSTICS_PASS=1
             fi
 
             if grep -Fq "[SCHEMATIC_CORPUS] FAIL_SUMMARY" client-console.log versions/26.3/run/logs/latest.log 2>/dev/null \
@@ -140,7 +150,8 @@ jobs:
               exit 1
             fi
 
-            if [ "$CORPUS_PASS" -eq 1 ] && [ "$PRINTER_PASS" -eq 1 ]; then
+            if [ "$CORPUS_PASS" -eq 1 ] && [ "$PRINTER_PASS" -eq 1 ] \
+              && [ "$APPROACH_PASS" -eq 1 ] && [ "$DIAGNOSTICS_PASS" -eq 1 ]; then
               break
             fi
             if ! kill -0 "$CLIENT_PID" 2>/dev/null; then
@@ -152,9 +163,10 @@ jobs:
             sleep 1
           done
 
-          if [ "$CORPUS_PASS" -ne 1 ] || [ "$PRINTER_PASS" -ne 1 ]; then
-            echo "Timed out waiting for corpus parsing and 40 ticks of exact server fluid stability"
-            echo "corpus_pass=$CORPUS_PASS printer_pass=$PRINTER_PASS"
+          if [ "$CORPUS_PASS" -ne 1 ] || [ "$PRINTER_PASS" -ne 1 ] \
+            || [ "$APPROACH_PASS" -ne 1 ] || [ "$DIAGNOSTICS_PASS" -ne 1 ]; then
+            echo "Timed out waiting for corpus parsing, safe approach, diagnostics, and exact server fluid stability"
+            echo "corpus_pass=$CORPUS_PASS printer_pass=$PRINTER_PASS approach_pass=$APPROACH_PASS diagnostics_pass=$DIAGNOSTICS_PASS"
             tail -n 400 client-console.log || true
             cat versions/26.3/run/logs/latest.log || true
             exit 1
