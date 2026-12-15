@@ -111,6 +111,18 @@ public class Print extends Module {
         BlockState required = schematic.getBlockState(blockPos);
         BlockState current = level.getBlockState(blockPos);
 
+        //#if MC >= 260300
+        // A powered schematic lever is both a placement candidate and a redstone
+        // command. Keep it out of the execution path until the complete transformed
+        // placement (not merely the current player-range scan) is built.
+        if (required.is(Blocks.LEVER)
+                && required.hasProperty(BlockStateProperties.POWERED)
+                && required.getValue(BlockStateProperties.POWERED)
+                && !isLeverConstructionReady(blockPos, current)) {
+            return false;
+        }
+        //#endif
+
         // Lava is the final construction phase. Keep it blocked until every
         // waterlogged/water-environment/source/flow target seen in the scan
         // has reached its exact schematic state in the live world.
