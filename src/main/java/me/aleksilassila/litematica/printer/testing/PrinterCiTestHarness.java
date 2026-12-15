@@ -191,19 +191,19 @@ public final class PrinterCiTestHarness {
         environmentSetupQueued = true;
         server.execute(() -> {
             try {
-                // A small floor, a clickable block above the target, and a marker.
+                // A one-block-lower floor, a clickable block above the target, and a marker.
                 // The player's eye ray points upward into the support block's bottom face.
                 for (int x = -1; x <= 1; x++) {
                     for (int z = -1; z <= 4; z++) {
                         serverLevel.setBlockAndUpdate(
-                                new BlockPos(x, 63, z),
+                                new BlockPos(x, 62, z),
                                 Blocks.STONE.defaultBlockState()
                         );
                     }
                 }
                 serverLevel.setBlockAndUpdate(SUPPORT, Blocks.STONE.defaultBlockState());
                 serverLevel.setBlockAndUpdate(READY_MARKER, Blocks.GOLD_BLOCK.defaultBlockState());
-                serverPlayer.teleportTo(0.5, 64.0, 0.5);
+                serverPlayer.teleportTo(0.5, 63.0, 0.5);
                 environmentPrepared = true;
                 System.out.println("[PRINTER_CI_TEST] LOCAL_WORLD_PREPARED player="
                         + serverPlayer.getUUID() + " support=" + SUPPORT);
