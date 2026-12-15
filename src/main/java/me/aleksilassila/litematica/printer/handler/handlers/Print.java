@@ -31,6 +31,7 @@ import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.state.BlockState;
 //#if MC >= 260300
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.Property;
 //#endif
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.Vec3;
@@ -85,6 +86,11 @@ public class Print extends Module {
     private long leverConstructionCacheTick = Long.MIN_VALUE;
     private final Map<LeverConstructionCacheKey, Boolean> leverConstructionCache = new HashMap<>();
     private record LeverConstructionCacheKey(BlockPos pos, boolean activating) {}
+
+    // TNT is the final placement stage: if the redstone circuit is already armed,
+    // vanilla may prime TNT from the placement/neighbor update immediately.
+    private long tntConstructionCacheTick = Long.MIN_VALUE;
+    private final Map<BlockPos, Boolean> tntConstructionCache = new HashMap<>();
     //#endif
 
     public Print() {
@@ -119,6 +125,13 @@ public class Print extends Module {
                 && required.hasProperty(BlockStateProperties.POWERED)
                 && required.getValue(BlockStateProperties.POWERED)
                 && !isLeverConstructionReady(blockPos, current)) {
+            return false;
+        }
+
+        // TNT must not enter a live redstone circuit until its support, the fluid
+        // chamber, the piston/observer assembly and storage are already present.
+        // The full transformed placement is checked, not the player's range box.
+        if (required.is(Blocks.TNT) && !isTntConstructionReady(blockPos)) {
             return false;
         }
         //#endif
@@ -170,6 +183,110 @@ public class Print extends Module {
     }
 
     //#if MC >= 260300
+    private boolean isTntConstructionReady(BlockPos tntPos) {
+        if (level == null) return false;
+
+        long tick = level.getGameTime();
+        if (tick != tntConstructionCacheTick) {
+            tntConstructionCache.clear();
+            tntConstructionCacheTick = tick;
+        }
+        Boolean cached = tntConstructionCache.get(tntPos);
+        if (cached != null) return cached;
+
+        boolean foundContainingPlacement = false;
+        boolean ready = true;
+
+        for (SchematicPlacement placement : DataManager.getSchematicPlacementManager()
+                .getAllSchematicsPlacements()) {
+            if (!placement.isEnabled()) continue;
+
+            var regionBoxes = placement.getSubRegionBoxes(
+                    SubRegionPlacement.RequiredEnabled.PLACEMENT_ENABLED);
+            boolean containsTnt = false;
+            for (Box regionBox : regionBoxes.values()) {
+                BlockPos first = regionBox.getPos1();
+                BlockPos second = regionBox.getPos2();
+                if (contains(regionBox, tntPos)) {
+                    containsTnt = true;
+                    break;
+                }
+            }
+            if (!containsTnt) continue;
+
+            foundContainingPlacement = true;
+            for (Box regionBox : regionBoxes.values()) {
+                BlockPos first = regionBox.getPos1();
+                BlockPos second = regionBox.getPos2();
+                int minX = Math.min(first.getX(), second.getX());
+                int minY = Math.min(first.getY(), second.getY());
+                int minZ = Math.min(first.getZ(), second.getZ());
+                int maxX = Math.max(first.getX(), second.getX());
+                int maxY = Math.max(first.getY(), second.getY());
+                int maxZ = Math.max(first.getZ(), second.getZ());
+
+                for (int y = minY; y <= maxY && ready; y++) {
+                    for (int z = minZ; z <= maxZ && ready; z++) {
+                        for (int x = minX; x <= maxX; x++) {
+                            BlockPos targetPos = new BlockPos(x, y, z);
+                            BlockState required = LitematicaUtils.getBlockState(targetPos);
+
+                            if (required.isAir()
+                                    && !Configs.Print.BREAK_EXTRA_BLOCK.getBooleanValue()) {
+                                continue;
+                            }
+                            if (required.is(Blocks.TNT)) continue;
+
+                            BlockState actual = level.getBlockState(targetPos);
+                            if (!matchesTntPrerequisiteState(required, actual)) {
+                                ready = false;
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (!ready) break;
+            }
+            if (!ready) break;
+        }
+
+        ready &= foundContainingPlacement;
+        tntConstructionCache.put(tntPos.immutable(), ready);
+        return ready;
+    }
+
+    private static boolean contains(Box box, BlockPos pos) {
+        BlockPos first = box.getPos1();
+        BlockPos second = box.getPos2();
+        return pos.getX() >= Math.min(first.getX(), second.getX())
+                && pos.getX() <= Math.max(first.getX(), second.getX())
+                && pos.getY() >= Math.min(first.getY(), second.getY())
+                && pos.getY() <= Math.max(first.getY(), second.getY())
+                && pos.getZ() >= Math.min(first.getZ(), second.getZ())
+                && pos.getZ() <= Math.max(first.getZ(), second.getZ());
+    }
+
+    private static boolean matchesTntPrerequisiteState(BlockState required, BlockState actual) {
+        if (required.getBlock() != actual.getBlock()) return false;
+
+        // Redstone power is expected to change as the finished machine arms.
+        // Keep geometry/orientation/waterlogging/fluid-level exact, but ignore
+        // transient signal properties so an intentionally powered circuit does
+        // not deadlock its final TNT placement.
+        for (Property<?> property : required.getProperties()) {
+            String name = property.getName();
+            if (name.equals("power") || name.equals("powered") || name.equals("lit")
+                    || name.equals("extended") || name.equals("locked") || name.equals("enabled")) {
+                continue;
+            }
+            if (!actual.hasProperty(property)
+                    || !Objects.equals(required.getValue(property), actual.getValue(property))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private boolean isLeverConstructionReady(BlockPos leverPos, BlockState currentState) {
         if (level == null) return false;
 
@@ -289,6 +406,7 @@ public class Print extends Module {
         // Placement first creates the lever in its default unpowered state; the
         // normal ClickAction then changes POWERED only after all earlier stages.
         if (required.is(Blocks.LEVER)) return 6;
+        if (required.is(Blocks.TNT)) return 7;
 
         // Waterlogged blocks and blocks that require a water environment are
         // indexed separately: a waterlogged block contains source water itself,
