@@ -83,6 +83,7 @@ public class Print extends Module {
     // from structural blocks to water and then lava.
     private final Set<BlockPos> structuralStageTargets = ConcurrentHashMap.newKeySet();
     private final Set<BlockPos> waterloggedStageTargets = ConcurrentHashMap.newKeySet();
+    private final Set<BlockPos> waterloggedInteractionAttempted = ConcurrentHashMap.newKeySet();
     private final Set<BlockPos> waterSourceStageTargets = ConcurrentHashMap.newKeySet();
     private final Set<BlockPos> waterStageTargets = ConcurrentHashMap.newKeySet();
     private volatile PrinterBox waterStageIndexBox;
@@ -123,6 +124,17 @@ public class Print extends Module {
         }
 
 
+        // Install source water only after each waterlogged block that was
+        // successfully placed dry has received one bucket-interaction attempt.
+        // A waterlogged target that remains air (or otherwise cannot be placed)
+        // does not hold up the rest of the build.
+        if (required.getBlock() instanceof LiquidBlock
+                && required.getFluidState().getType() == Fluids.WATER
+                && hasPendingWaterloggedInteractions()) {
+            if (CI_DIAGNOSTICS) diagWaterloggedGate++;
+            return false;
+        }
+
         // 如果原理图为空气且不破坏多余方块，则无法处理
         if (required.isAir()) {
             if (!Configs.Print.BREAK_EXTRA_BLOCK.getBooleanValue()) {
@@ -158,7 +170,15 @@ public class Print extends Module {
             }
         }
 
+        boolean dryWaterloggedTarget = !Configs.Print.SKIP_WATERLOGGED_BLOCK.getBooleanValue()
+                && BlockUtils.isWaterlogged(required)
+                && current.getBlock() == required.getBlock()
+                && current.hasProperty(net.minecraft.world.level.block.state.properties.BlockStateProperties.WATERLOGGED)
+                && !current.getValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.WATERLOGGED);
         Action action = guide.getAction(ctx);
+        // Mark an interaction attempt, not a successful state change: a missing
+        // bucket or an unsupported block must not block unrelated water targets.
+        if (dryWaterloggedTarget) waterloggedInteractionAttempted.add(blockPos.immutable());
         if (action == null) {
             if (CI_DIAGNOSTICS) diagNoAction++;
             return false;
@@ -236,6 +256,20 @@ public class Print extends Module {
         return false;
     }
 
+    private boolean hasPendingWaterloggedInteractions() {
+        for (BlockPos target : waterloggedStageTargets) {
+            if (waterloggedInteractionAttempted.contains(target)) continue;
+            BlockState required = LitematicaUtils.getBlockState(target);
+            BlockState actual = level.getBlockState(target);
+            if (actual.getBlock() == required.getBlock()
+                    && actual.hasProperty(net.minecraft.world.level.block.state.properties.BlockStateProperties.WATERLOGGED)
+                    && !actual.getValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.WATERLOGGED)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private void registerStructuralStageTarget(BlockPos pos) {
         structuralStageTargets.add(pos.immutable());
     }
@@ -264,6 +298,7 @@ public class Print extends Module {
             waterStageIndexSchematic = schematic;
             structuralStageTargets.clear();
             waterloggedStageTargets.clear();
+            waterloggedInteractionAttempted.clear();
             waterSourceStageTargets.clear();
             waterStageTargets.clear();
         }
@@ -477,6 +512,7 @@ public class Print extends Module {
                 + ",actionCalls=" + diagActionCalls
                 + ",structuralTargets=" + structuralStageTargets.size()
                 + ",waterloggedTargets=" + waterloggedStageTargets.size()
+                + ",waterloggedAttempted=" + waterloggedInteractionAttempted.size()
                 + ",waterSources=" + waterSourceStageTargets.size()
                 + ",waterTargets=" + waterStageTargets.size()
                 + "}";
@@ -488,6 +524,7 @@ public class Print extends Module {
         clearWaterWait();
         structuralStageTargets.clear();
         waterloggedStageTargets.clear();
+        waterloggedInteractionAttempted.clear();
         waterSourceStageTargets.clear();
         waterStageTargets.clear();
     }
