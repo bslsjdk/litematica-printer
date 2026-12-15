@@ -22,7 +22,7 @@ USER_AGENT = "litematica-printer-ci-corpus/1.0"
 
 
 def git_blob_sha1(data: bytes) -> str:
-    header = b"blob " + str(len(data)).encode("ascii") + b"\\0"
+    header = b"blob " + str(len(data)).encode("ascii") + b"\0"
     return hashlib.sha1(header + data).hexdigest()
 
 
@@ -97,7 +97,7 @@ def main() -> int:
 
     report["failed"] = failures
     report_path = OUTPUT / "download-report.json"
-    report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\\n", encoding="utf-8")
+    report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(
         f"[CORPUS_DOWNLOAD] SUMMARY total={len(manifest['assets'])} "
         f"passed={len(report['files'])} failed={len(failures)}"
