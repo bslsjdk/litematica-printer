@@ -694,7 +694,10 @@ public final class BrushMachineCiTestHarness {
         Configs.Print.BREAK_EXTRA_BLOCK.setBooleanValue(false);
         Configs.Print.BREAK_WRONG_BLOCK.setBooleanValue(false);
         Configs.Print.BREAK_WRONG_STATE_BLOCK.setBooleanValue(false);
-        Configs.Placement.PRINT_USE_PACKET.setBooleanValue(true);
+        // Exercise the normal vanilla interaction/prediction path (the mod default).
+        // The integrated server remains authoritative in inspect(serverLevel), so client
+        // prediction cannot turn a rejected fluid interaction into a false PASS.
+        Configs.Placement.PRINT_USE_PACKET.setBooleanValue(false);
         Configs.Placement.PLACE_INTERVAL.setIntegerValue(1);
         Configs.Placement.PLACE_BLOCKS_PER_TICK.setIntegerValue(1);
 
