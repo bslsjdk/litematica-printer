@@ -168,9 +168,11 @@ public class ActionManager {
                 // placement in use(), not useOn(), so omitting this fallback
                 // makes every water/lava bucket click a no-op.
                 if (bucketUse && InteractionResult.PASS.equals(lastInteractionResult)) {
-                    lastInteractionResult = Reference.MINECRAFT.gameMode.useItem(
-                            player, InteractionHand.MAIN_HAND);
-                    lastDispatchStatus = "BUCKET_USE_FALLBACK";
+                    lastInteractionResult = gameModeExtension.litematica_printer$useItem(
+                            localPrediction, InteractionHand.MAIN_HAND);
+                    lastDispatchStatus = localPrediction
+                            ? "BUCKET_USE_FALLBACK"
+                            : "BUCKET_USE_PACKET";
                 }
             } finally {
                 if (alignLocalLook) {
