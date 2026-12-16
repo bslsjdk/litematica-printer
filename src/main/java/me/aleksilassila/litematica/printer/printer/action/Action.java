@@ -11,6 +11,8 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.LiquidBlockContainer;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
@@ -118,6 +120,12 @@ public class Action {
     public @Nullable Direction getValidSide(ClientLevel world, BlockPos pos) {
         Map<Direction, Vec3> sides = getSides();
         List<Direction> validSides = new ArrayList<>();
+        // A bucket must place fluid in the adjacent target cell, not inside
+        // a waterloggable support block. Vanilla BucketItem.use() can fill
+        // LiquidBlockContainer blocks when they are the ray-traced hit target.
+        boolean bucketNeedsAdjacentFluidCell = clickItems != null
+                && (Arrays.asList(clickItems).contains(Items.WATER_BUCKET)
+                || Arrays.asList(clickItems).contains(Items.LAVA_BUCKET));
         for (Direction side : sides.keySet()) {
             BlockPos neighborPos = pos.relative(side);
             BlockState neighborState = world.getBlockState(neighborPos);
@@ -126,6 +134,10 @@ public class Action {
                 // && !Implementation.isInteractive(neighborState.getBlock())
             ) {
                 return side;
+            }
+            if (bucketNeedsAdjacentFluidCell
+                    && neighborState.getBlock() instanceof LiquidBlockContainer) {
+                continue;
             }
             if (BlockUtils.canBeClicked(world, neighborPos) && !BlockUtils.isReplaceable(neighborState)) {
                 validSides.add(side);
