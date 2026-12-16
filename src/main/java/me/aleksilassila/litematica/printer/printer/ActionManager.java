@@ -7,6 +7,7 @@ import me.aleksilassila.litematica.printer.mixin.extension.MultiPlayerGameModeEx
 import me.aleksilassila.litematica.printer.utils.BlockUtils;
 import me.aleksilassila.litematica.printer.utils.PacketUtils;
 import me.aleksilassila.litematica.printer.utils.PlayerUtils;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.item.BucketItem;
 import net.minecraft.core.BlockPos;
@@ -14,6 +15,7 @@ import net.minecraft.core.Direction;
 
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.NotNull;
@@ -125,9 +127,14 @@ public class ActionManager {
         } else {
             hitVec = hitModifier;
         }
-        // BucketItem.use() performs its own POV ray trace. Aim the real player
-        // view at the same block face represented by the queued hit instead of
-        // relying on the synthetic BlockHitResult passed to useItemOn().
+        // BucketItem.use() performs its own POV ray trace. Use the actual
+        // outline-shape face, not the full-cube face, so thin blocks such as
+        // closed trapdoors remain valid ray targets.
+        if (bucketUse) {
+            hitVec = getBucketFaceHitPoint(Reference.MINECRAFT.level, target, side, hitVec);
+        }
+        // Aim the real player view at the same block face represented by the
+        // queued hit instead of relying on the synthetic BlockHitResult.
         PlayerLook bucketLook = bucketUse
                 ? getLookAt(player.getEyePosition(), hitVec.subtract(
                         Vec3.atLowerCornerOf(BlockUtils.getVector(side)).scale(0.001)))
@@ -190,6 +197,27 @@ public class ActionManager {
         }
         clearQueue();
         return this;
+    }
+
+    private static Vec3 getBucketFaceHitPoint(ClientLevel level, BlockPos pos, Direction face, Vec3 fallback) {
+        AABB bounds = BlockUtils.getOutlineShape(level, pos).bounds();
+        if (bounds.maxX - bounds.minX < 1.0E-5
+                || bounds.maxY - bounds.minY < 1.0E-5
+                || bounds.maxZ - bounds.minZ < 1.0E-5) {
+            return fallback;
+        }
+        double x = pos.getX() + (bounds.minX + bounds.maxX) * 0.5;
+        double y = pos.getY() + (bounds.minY + bounds.maxY) * 0.5;
+        double z = pos.getZ() + (bounds.minZ + bounds.maxZ) * 0.5;
+        switch (face) {
+            case DOWN -> y = pos.getY() + bounds.minY;
+            case UP -> y = pos.getY() + bounds.maxY;
+            case NORTH -> z = pos.getZ() + bounds.minZ;
+            case SOUTH -> z = pos.getZ() + bounds.maxZ;
+            case WEST -> x = pos.getX() + bounds.minX;
+            case EAST -> x = pos.getX() + bounds.maxX;
+        }
+        return new Vec3(x, y, z);
     }
 
     private static PlayerLook getLookAt(Vec3 eye, Vec3 target) {
