@@ -167,7 +167,7 @@ public class ActionManager {
                 // when useItemOn() returns PASS. BucketItem implements its
                 // placement in use(), not useOn(), so omitting this fallback
                 // makes every water/lava bucket click a no-op.
-                if (bucketUse && lastInteractionResult instanceof InteractionResult.Pass) {
+                if (bucketUse && InteractionResult.PASS.equals(lastInteractionResult)) {
                     lastInteractionResult = Reference.MINECRAFT.gameMode.useItem(
                             player, InteractionHand.MAIN_HAND);
                     lastDispatchStatus = "BUCKET_USE_FALLBACK";
