@@ -14,7 +14,10 @@ import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import org.spongepowered.asm.mixin.Final;
@@ -36,6 +39,11 @@ public abstract class MixinMultiPlayerGameMode implements MultiPlayerGameModeExt
     @Shadow @Final private Minecraft minecraft;
     @Shadow public abstract boolean destroyBlock(final BlockPos pos);
     @Shadow protected abstract boolean sameDestroyTarget(final BlockPos pos);
+    //#if MC > 11802
+    @Shadow public abstract InteractionResult useItem(Player player, InteractionHand hand);
+    //#else
+    //$ @Shadow public abstract InteractionResult useItem(Player player, Level level, InteractionHand hand);
+    //#endif
     @Shadow protected abstract void ensureHasSentCarriedItem();
     //#if MC > 11802
     @Shadow public abstract InteractionResult useItemOn(LocalPlayer player, InteractionHand hand, BlockHitResult blockHitResult);
@@ -86,6 +94,26 @@ public abstract class MixinMultiPlayerGameMode implements MultiPlayerGameModeExt
         //#else
         //$$ litematica_printer$startPrediction((sequence) -> new ServerboundUseItemOnPacket(hand, blockHit));
         //#endif
+        return InteractionResult.PASS;
+    }
+
+    @Override
+    public InteractionResult litematica_printer$useItem(boolean localPrediction, InteractionHand hand) {
+        if (localPrediction) {
+            //#if MC > 11802
+            return useItem(minecraft.player, hand);
+            //#else
+            //$ return useItem(minecraft.player, minecraft.level, hand);
+            //#endif
+        }
+        this.ensureHasSentCarriedItem();
+        litematica_printer$startPrediction((sequence) -> {
+            //#if MC > 11802
+            return new ServerboundUseItemPacket(hand, sequence);
+            //#else
+            //$ return new ServerboundUseItemPacket(hand);
+            //#endif
+        });
         return InteractionResult.PASS;
     }
 
