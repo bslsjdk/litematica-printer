@@ -42,7 +42,7 @@ public abstract class MixinMultiPlayerGameMode implements MultiPlayerGameModeExt
     //#if MC > 11802
     @Shadow public abstract InteractionResult useItem(Player player, InteractionHand hand);
     //#else
-    //$ @Shadow public abstract InteractionResult useItem(Player player, Level level, InteractionHand hand);
+    //$$ @Shadow public abstract InteractionResult useItem(Player player, Level level, InteractionHand hand);
     //#endif
     @Shadow protected abstract void ensureHasSentCarriedItem();
     //#if MC > 11802
@@ -103,7 +103,7 @@ public abstract class MixinMultiPlayerGameMode implements MultiPlayerGameModeExt
             //#if MC > 11802
             return useItem(minecraft.player, hand);
             //#else
-            //$ return useItem(minecraft.player, minecraft.level, hand);
+            //$$ return useItem(minecraft.player, minecraft.level, hand);
             //#endif
         }
         this.ensureHasSentCarriedItem();
@@ -111,7 +111,7 @@ public abstract class MixinMultiPlayerGameMode implements MultiPlayerGameModeExt
             //#if MC > 11802
             return new ServerboundUseItemPacket(hand, sequence);
             //#else
-            //$ return new ServerboundUseItemPacket(hand);
+            //$$ return new ServerboundUseItemPacket(hand);
             //#endif
         });
         return InteractionResult.PASS;
