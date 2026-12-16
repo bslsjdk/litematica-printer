@@ -54,6 +54,27 @@ public class PlacementGuide {
     public @Nullable Action getAction(SchematicBlockContext ctx) {
         BlockMatchingType state = BlockMatchingType.get(ctx);
         if (state == BlockMatchingType.CORRECT) return null;
+
+        // Waterlogged blocks do not need a source placed in the empty target cell.
+        // Place the block normally first, then empty a water bucket directly onto
+        // that dry block. In 26.3, waterloggable blocks implement
+        // LiquidBlockContainer, so BucketItem fills the block in place without
+        // requiring a neighboring support face. This also works for isolated leaves.
+        // Respect the explicit skip-waterlogged setting.
+        boolean waterloggedTarget = BlockUtils.isWaterlogged(ctx.requiredState)
+                && !Configs.Print.SKIP_WATERLOGGED_BLOCK.getBooleanValue();
+        if (waterloggedTarget
+                && ctx.currentState.getBlock() == ctx.requiredState.getBlock()
+                && ctx.currentState.hasProperty(BlockStateProperties.WATERLOGGED)
+                && !ctx.currentState.getValue(BlockStateProperties.WATERLOGGED)
+                && ctx.currentState.getBlock() instanceof LiquidBlockContainer) {
+            return new ClickAction()
+                    .setItem(Items.WATER_BUCKET)
+                    .setSides(Direction.UP);
+        }
+        if (waterloggedTarget && ctx.currentState.getFluidState().is(Fluids.WATER)) {
+            state = BlockMatchingType.MISSING_BLOCK;
+        }
         // canSurvive 只阻拦放置（MISSING），不阻拦破坏（ERROR_BLOCK 走 BREAK_WRONG_BLOCK）
         if (state == BlockMatchingType.MISSING_BLOCK && !ctx.requiredState.canSurvive(ctx.level, ctx.blockPos)) return null;
         // 双格方块（玫瑰丛等）：MISSING 时上半部分由下半部分自动生成，不独立放置
@@ -333,9 +354,13 @@ public class PlacementGuide {
 
                 // 另一只箱子已经放置：对着那只箱子的侧面，潜行放置
                 if (ctx.level.getBlockState(ctx.blockPos.relative(chestFacing)).getBlock() instanceof ChestBlock) {
+                    // The neighbor direction selects the interaction face; it does
+                    // not determine the chest's facing. Keep looking opposite the
+                    // required chest facing so the two halves merge with matching
+                    // orientation instead of becoming two single chests.
                     return new Action()
                             .setSides(chestFacing)
-                            .setLookDirection(chestFacing)
+                            .setLookDirection(facing)
                             .setShift(true);
                 }
 
@@ -435,6 +460,9 @@ public class PlacementGuide {
                 return new Action().setSides(Direction.DOWN).setItems(Items.FLINT_AND_STEEL, Items.FIRE_CHARGE).setRequiresSupport();
             }
             case OBSERVER -> {
+                // ObserverBlock derives FACING from the opposite of the player's
+                // nearest look direction. The player must therefore look opposite
+                // the schematic's required observer facing.
                 @Nullable
                 Direction facing = ctx.getRequiredStateProperty(ObserverBlock.FACING).orElse(null);
                 if (facing == null) {
@@ -462,7 +490,7 @@ public class PlacementGuide {
                         // Both sides are ready: the observer itself must still be placed.
                         // Requiring an existing observer chain here made isolated observers
                         // permanently unplaceable when their input and output blocks were ready.
-                        return new Action().setLookDirection(facing).setNeedWaitModifyLook(true);
+                        return new Action().setLookDirection(facing.getOpposite()).setNeedWaitModifyLook(true);
                     }
 
                     if (inputState == BlockMatchingType.CORRECT) {
@@ -495,13 +523,13 @@ public class PlacementGuide {
                         if (!output.requiredState.isAir()) {
                             if (output.currentState.isAir() && input.requiredState.getBlock() instanceof WallBlock) {
                                 BlockPosCooldownManager.INSTANCE.setCooldown(ctx.level, "observer", ctx.blockPos, 2);
-                                return new Action().setLookDirection(facing).setNeedWaitModifyLook(true);
+                                return new Action().setLookDirection(facing.getOpposite()).setNeedWaitModifyLook(true);
                             }
                             return null;
                         } else {
                             // 检查是否被其他侦测器侦测
                             if (BlockUtils.checkObserverChain(input)) {
-                                return new Action().setLookDirection(facing).setNeedWaitModifyLook(true);
+                                return new Action().setLookDirection(facing.getOpposite()).setNeedWaitModifyLook(true);
                             }
                             if (!BlockUtils.checkObserverChain(output)) {
                                 return null;
@@ -510,7 +538,7 @@ public class PlacementGuide {
                     }
                 }
 
-                return new Action().setLookDirection(facing).setNeedWaitModifyLook(true);
+                return new Action().setLookDirection(facing.getOpposite()).setNeedWaitModifyLook(true);
             }
             case LADDER -> {
                 Direction facing = ctx.requiredState.getValue(LadderBlock.FACING);

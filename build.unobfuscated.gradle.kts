@@ -85,6 +85,7 @@ loom {
         if (printerCiTest) add("-Dlitematica.printer.ciTest=true")
         if (printerFluidOnlyCiTest) add("-Dlitematica.printer.brushMachineCiTest=true")
         if (printerFluidOnlyCiTest) add("-Dlitematica.printer.fluidOnlyCiTest=true")
+        if (printerFluidOnlyCiTest) add("-Dlitematica.printer.ciDiagnostics=true")
         if (schematicCorpusTest) add("-Dlitematica.printer.corpusTest=true")
     }
     val programArgs = listOf("--width", "1280", "--height", "720", "--username", "PrinterTest")

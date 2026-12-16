@@ -13,6 +13,10 @@ import fi.dy.masa.litematica.util.PositionUtils;
 import fi.dy.masa.malilib.util.LayerMode;
 import fi.dy.masa.litematica.world.SchematicWorldHandler;
 import me.aleksilassila.litematica.printer.config.Configs;
+import me.aleksilassila.litematica.printer.handler.ModuleManager;
+import me.aleksilassila.litematica.printer.printer.PrinterBox;
+import me.aleksilassila.litematica.printer.enums.RadiusShapeType;
+import me.aleksilassila.litematica.printer.utils.PlayerUtils;
 import me.aleksilassila.litematica.printer.mixin.printer.litematica.InventoryUtilsAccessor;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.client.Minecraft;
@@ -34,6 +38,8 @@ import net.minecraft.world.level.gamerules.GameRules;
 //#endif
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
 
@@ -67,7 +73,13 @@ public final class BrushMachineCiTestHarness {
     private static Map<String, Box> placementRegionBoxes;
     private static boolean environmentQueued;
     private static volatile boolean environmentPrepared;
+    private static volatile boolean approachQueued;
+    private static volatile boolean approachComplete;
+    private static List<Vec3> safeApproachRoute = List.of();
+    private static int safeApproachIndex;
     private static boolean started;
+    private static boolean reachabilityLogged;
+    private static int approachSettleTicks;
     private static boolean terminal;
     private static int syncTicks;
     private static int ticks;
@@ -127,8 +139,12 @@ public final class BrushMachineCiTestHarness {
 
         ServerLevel serverLevel = server.overworld();
 
+        // Record the remote starting state, then enable the Printer before moving.
+        // This tests whether the live search box discovers newly reachable targets as
+        // the player approaches, instead of merely testing a stationary close position.
         if (!started) {
             try {
+                logApproachReachability(client, "START");
                 configurePrinter(client);
             } catch (Throwable throwable) {
                 fail("could not configure creative pick-block slots: " + throwable);
@@ -137,11 +153,24 @@ public final class BrushMachineCiTestHarness {
             }
             started = true;
             System.out.println("[BRUSH_MACHINE_CI] FLUID_PRINT_STARTED"
+                    + " phase=active-safe-approach"
                     + " total_targets=" + targets.size()
                     + " build_targets=" + buildTargets.size()
                     + " excluded_tnt_and_lever=2"
                     + " bounds=(" + minX + "," + minY + "," + minZ + ")->("
                     + maxX + "," + maxY + "," + maxZ + ")");
+        }
+
+        if (!approachComplete) {
+            advanceSafeApproach(client, server);
+            return;
+        }
+
+        if (!reachabilityLogged && ++approachSettleTicks >= 5) {
+            // Let the final server teleport reach the client and allow one final
+            // Module tick to publish the scan box before comparing its coverage.
+            logApproachReachability(client, "COMPLETE");
+            reachabilityLogged = true;
         }
 
         Progress progress = inspect(serverLevel);
@@ -176,24 +205,30 @@ public final class BrushMachineCiTestHarness {
 
         if (ticks >= MAX_TICKS) {
             StringBuilder mismatches = new StringBuilder();
+            Map<String, Integer> mismatchCounts = new java.util.TreeMap<>();
             int shown = 0;
             for (Target target : buildTargets) {
                 BlockState actual = serverLevel.getBlockState(target.pos());
-                if (!target.required().equals(actual) && shown++ < 24) {
-                    mismatches.append(" [").append(target.pos()).append(" required=")
-                            .append(target.required()).append(" actual=").append(actual);
-                    if (target.required().is(Blocks.LAVA)
-                            && (actual.is(Blocks.OBSIDIAN) || actual.is(Blocks.COBBLESTONE)
-                            || actual.is(Blocks.STONE))) {
-                        mismatches.append(" LAVA_CONVERTED_TO_SOLID");
+                if (!target.required().equals(actual)) {
+                    String blockId = String.valueOf(BuiltInRegistries.BLOCK.getKey(target.required().getBlock()));
+                    mismatchCounts.merge(blockId, 1, Integer::sum);
+                    if (shown++ < buildTargets.size()) {
+                        mismatches.append(" [").append(target.pos()).append(" required=")
+                                .append(target.required()).append(" actual=").append(actual);
+                        if (target.required().is(Blocks.LAVA)
+                                && (actual.is(Blocks.OBSIDIAN) || actual.is(Blocks.COBBLESTONE)
+                                || actual.is(Blocks.STONE))) {
+                            mismatches.append(" LAVA_CONVERTED_TO_SOLID");
+                        }
+                        mismatches.append("]");
                     }
-                    mismatches.append("]");
                 }
             }
             fail("timed out waiting for stable non-control build; matched="
                     + progress.matchedTotal() + "/" + progress.total()
                     + " stable_ticks=" + stableTicks
                     + " fluid_summary=" + summarizeFluidTargets(serverLevel)
+                    + " mismatch_counts=" + mismatchCounts
                     + " mismatches=" + mismatches);
         }
     }
@@ -412,11 +447,15 @@ public final class BrushMachineCiTestHarness {
         if (level == null || player == null) return;
 
         environmentQueued = true;
+        // Establish the configured work radius and keep the printer disabled
+        // before the player begins the diagnostic approach.
+        Configs.Core.WORK_SWITCH.setBooleanValue(false);
+        Configs.Core.WORK_RANGE.setDoubleValue(16.0);
         server.execute(() -> {
             try {
                 for (int x = minX - 2; x <= maxX + 2; x++) {
                     for (int z = minZ - 2; z <= maxZ + 2; z++) {
-                        for (int y = minY; y <= maxY + 3; y++) {
+                        for (int y = minY; y <= maxY + 5; y++) {
                             level.setBlockAndUpdate(new BlockPos(x, y, z), Blocks.AIR.defaultBlockState());
                         }
                         level.setBlockAndUpdate(new BlockPos(x, minY - 1, z), Blocks.STONE.defaultBlockState());
@@ -432,8 +471,77 @@ public final class BrushMachineCiTestHarness {
 
                 double centerX = (minX + maxX + 1) * 0.5;
                 double centerZ = (minZ + maxZ + 1) * 0.5;
-                player.teleportTo(centerX, maxY + 2.5, centerZ + 2.0);
+                double startX = centerX - 24.0;
+                double startZ = centerZ + 2.0;
+                double flightY = 192.0; // safely above this fixture on all supported 1.18+ test targets
+                double targetY = maxY + 2.5; // exactly match the original close-start test position
+
+                // Search the already-cleared apron for a collision-free descent column.
+                // A fixed column can cross naturally generated trees or terrain even
+                // when the final printer position itself is clear.
+                Vec3 routeStart = new Vec3(startX, flightY, startZ);
+                Vec3 routeTarget = new Vec3(centerX, targetY, startZ);
+                var startBox = player.getBoundingBox().move(
+                        startX - player.getX(), flightY - player.getY(), startZ - player.getZ());
+                if (!level.noCollision(player, startBox)) {
+                    throw new IllegalStateException("safe approach start is obstructed at " + routeStart);
+                }
+
+                List<BlockPos> descentCandidates = new ArrayList<>();
+                for (int x = minX - 4; x <= maxX + 4; x++) {
+                    for (int z = minZ - 4; z <= maxZ + 4; z++) {
+                        descentCandidates.add(new BlockPos(x, 0, z));
+                    }
+                }
+                descentCandidates.sort(Comparator.comparingDouble(pos ->
+                        Math.abs(pos.getX() + 0.5 - centerX) + Math.abs(pos.getZ() + 0.5 - startZ)));
+
+                List<Vec3> plannedRoute = null;
+                Vec3 chosenDescent = null;
+                int checkedColumns = 0;
+                for (BlockPos candidate : descentCandidates) {
+                    checkedColumns++;
+                    Vec3 highColumn = new Vec3(candidate.getX() + 0.5, flightY, candidate.getZ() + 0.5);
+                    Vec3 lowColumn = new Vec3(candidate.getX() + 0.5, targetY, candidate.getZ() + 0.5);
+                    List<Vec3> candidateRoute = new ArrayList<>();
+
+                    boolean safe = appendCollisionCheckedSegment(level, player, candidateRoute,
+                            routeStart, highColumn);
+                    if (safe) {
+                        safe = appendCollisionCheckedSegment(level, player, candidateRoute,
+                                highColumn, lowColumn);
+                    }
+                    if (safe) {
+                        safe = appendCollisionCheckedSegment(level, player, candidateRoute,
+                                lowColumn, routeTarget);
+                    }
+
+                    if (safe) {
+                        plannedRoute = candidateRoute;
+                        chosenDescent = lowColumn;
+                        break;
+                    }
+                }
+
+                if (plannedRoute == null || plannedRoute.isEmpty()) {
+                    throw new IllegalStateException("no collision-free approach found in cleared apron; "
+                            + "checked_columns=" + checkedColumns
+                            + " apron=(" + (minX - 4) + ".." + (maxX + 4)
+                            + "," + (minZ - 4) + ".." + (maxZ + 4) + ")");
+                }
+
+                safeApproachRoute = List.copyOf(plannedRoute);
+                safeApproachIndex = 0;
+                approachComplete = false;
+                player.teleportTo(startX, flightY, startZ);
                 environmentPrepared = true;
+                System.out.println("[BRUSH_MACHINE_CI] SAFE_APPROACH_PLANNED"
+                        + " start=" + routeStart
+                        + " descent=" + chosenDescent
+                        + " target=" + routeTarget
+                        + " checked_columns=" + checkedColumns
+                        + " waypoints=" + safeApproachRoute.size()
+                        + " step=0.5 collision_checked=true destructive_actions=0");
                 System.out.println("[BRUSH_MACHINE_CI] SERVER_WORLD_PREPARED"
                         + " player=" + player.getUUID()
                         + " floorY=" + (minY - 1)
@@ -442,6 +550,117 @@ public final class BrushMachineCiTestHarness {
             } catch (Throwable throwable) {
                 fail("could not prepare server world: " + throwable);
                 throwable.printStackTrace();
+            }
+        });
+    }
+
+    private static void logApproachReachability(Minecraft client, String stage) {
+        if (client.player == null) {
+            System.out.println("[BRUSH_MACHINE_CI] APPROACH_REACHABILITY stage=" + stage + " player_missing=true");
+            return;
+        }
+        Vec3 eye = client.player.getEyePosition();
+        int reachable = 0;
+        int reachableOutsideScanBox = 0;
+        List<BlockPos> unreachable = new ArrayList<>();
+        List<BlockPos> outsideScanBox = new ArrayList<>();
+        double range = Configs.Core.WORK_RANGE.getDoubleValue();
+        RadiusShapeType shape = Configs.Core.ITERATOR_SHAPE.getOptionListValue() instanceof RadiusShapeType value
+                ? value : RadiusShapeType.SPHERE;
+        var printerBoxRef = ModuleManager.PRINT.getBox();
+        PrinterBox scanBox = printerBoxRef == null ? null : printerBoxRef.get();
+        for (Target target : buildTargets) {
+            if (PlayerUtils.canInteracted(target.pos(), eye, range, shape)) {
+                reachable++;
+                if (scanBox == null || !scanBox.contains(target.pos())) {
+                    reachableOutsideScanBox++;
+                    outsideScanBox.add(target.pos());
+                }
+            } else {
+                unreachable.add(target.pos());
+            }
+        }
+        String scanBounds = scanBox == null ? "none"
+                : "(" + scanBox.minX + "," + scanBox.minY + "," + scanBox.minZ + ")->("
+                + scanBox.maxX + "," + scanBox.maxY + "," + scanBox.maxZ + ")";
+        System.out.println("[BRUSH_MACHINE_CI] APPROACH_REACHABILITY"
+                + " stage=" + stage
+                + " player=(" + client.player.getX() + "," + client.player.getY() + "," + client.player.getZ() + ")"
+                + " eye=" + eye
+                + " workRange=" + range
+                + " shape=" + shape
+                + " reachable=" + reachable + "/" + buildTargets.size()
+                + " reachableOutsideScanBox=" + reachableOutsideScanBox
+                + " scanBox=" + scanBounds
+                + " outsideScanBox=" + outsideScanBox
+                + " unreachable=" + unreachable);
+    }
+
+    private static boolean appendCollisionCheckedSegment(
+            ServerLevel level,
+            ServerPlayer player,
+            List<Vec3> output,
+            Vec3 start,
+            Vec3 end
+    ) {
+        double distance = start.distanceTo(end);
+        if (distance < 1.0E-7) return true;
+        int steps = Math.max(1, (int) Math.ceil(distance / 0.5));
+        AABB currentBox = player.getBoundingBox().move(
+                start.x - player.getX(), start.y - player.getY(), start.z - player.getZ());
+        Vec3 previous = start;
+        for (int i = 1; i <= steps; i++) {
+            double t = i / (double) steps;
+            Vec3 next = new Vec3(
+                    start.x + (end.x - start.x) * t,
+                    start.y + (end.y - start.y) * t,
+                    start.z + (end.z - start.z) * t);
+            AABB nextBox = currentBox.move(
+                    next.x - previous.x, next.y - previous.y, next.z - previous.z);
+            if (!level.noCollision(player, nextBox)) return false;
+            output.add(next);
+            currentBox = nextBox;
+            previous = next;
+        }
+        return true;
+    }
+
+    private static void advanceSafeApproach(Minecraft client, IntegratedServer server) {
+        if (approachQueued || approachComplete || safeApproachIndex >= safeApproachRoute.size()) return;
+        approachQueued = true;
+        server.execute(() -> {
+            try {
+                ServerPlayer player = server.getPlayerList().getPlayer(client.player.getUUID());
+                if (player == null) {
+                    fail("player disappeared during safe approach");
+                    return;
+                }
+                Vec3 next = safeApproachRoute.get(safeApproachIndex);
+                var nextBox = player.getBoundingBox().move(
+                        next.x - player.getX(), next.y - player.getY(), next.z - player.getZ());
+                if (!server.overworld().noCollision(player, nextBox)) {
+                    fail("safe approach became obstructed at " + next);
+                    return;
+                }
+
+                player.teleportTo(next.x, next.y, next.z);
+                safeApproachIndex++;
+                if (safeApproachIndex >= safeApproachRoute.size()) {
+                    approachComplete = true;
+                    System.out.println("[BRUSH_MACHINE_CI] SAFE_APPROACH_COMPLETE"
+                            + " waypoints=" + safeApproachIndex
+                            + " final=(" + next.x + "," + next.y + "," + next.z + ")"
+                            + " destructive_actions=0");
+                } else if (safeApproachIndex % 40 == 0) {
+                    System.out.println("[BRUSH_MACHINE_CI] SAFE_APPROACH_PROGRESS"
+                            + " waypoint=" + safeApproachIndex + "/" + safeApproachRoute.size()
+                            + " pos=(" + next.x + "," + next.y + "," + next.z + ")");
+                }
+            } catch (Throwable throwable) {
+                fail("safe approach failed: " + throwable);
+                throwable.printStackTrace();
+            } finally {
+                approachQueued = false;
             }
         });
     }
@@ -469,9 +688,16 @@ public final class BrushMachineCiTestHarness {
         Configs.Core.WORK_SWITCH.setBooleanValue(true);
         Configs.Print.ENABLED.setBooleanValue(true);
         Configs.Print.PRINT_ICE_FOR_WATER.setBooleanValue(false);
-        Configs.Print.PLACE_IN_AIR.setBooleanValue(false);
+        // Match the mod's default: non-support actions may target their own air cell.
+        // Actions marked requiresSupport still use a real neighboring support face.
+        Configs.Print.PLACE_IN_AIR.setBooleanValue(true);
         Configs.Print.BREAK_EXTRA_BLOCK.setBooleanValue(false);
-        Configs.Placement.PRINT_USE_PACKET.setBooleanValue(true);
+        Configs.Print.BREAK_WRONG_BLOCK.setBooleanValue(false);
+        Configs.Print.BREAK_WRONG_STATE_BLOCK.setBooleanValue(false);
+        // Exercise the normal vanilla interaction/prediction path (the mod default).
+        // The integrated server remains authoritative in inspect(serverLevel), so client
+        // prediction cannot turn a rejected fluid interaction into a false PASS.
+        Configs.Placement.PRINT_USE_PACKET.setBooleanValue(false);
         Configs.Placement.PLACE_INTERVAL.setIntegerValue(1);
         Configs.Placement.PLACE_BLOCKS_PER_TICK.setIntegerValue(1);
 
@@ -481,6 +707,7 @@ public final class BrushMachineCiTestHarness {
         client.player.getAbilities().flying = true;
 
         System.out.println("[BRUSH_MACHINE_CI] PICK_BLOCK_SLOTS_READY slots=" + pickableSlots
+                + " placeInAir=" + Configs.Print.PLACE_IN_AIR.getBooleanValue()
                 + " skipped=[minecraft:lever,minecraft:tnt]");
     }
 

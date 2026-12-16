@@ -7,11 +7,15 @@ import me.aleksilassila.litematica.printer.mixin.extension.MultiPlayerGameModeEx
 import me.aleksilassila.litematica.printer.utils.BlockUtils;
 import me.aleksilassila.litematica.printer.utils.PacketUtils;
 import me.aleksilassila.litematica.printer.utils.PlayerUtils;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.world.item.BucketItem;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.NotNull;
@@ -38,6 +42,15 @@ public class ActionManager {
     @Nullable
     public PlayerLook look;
     public boolean needWaitModifyLook = false;
+
+    // Last dispatch outcome is retained for printer diagnostics after clearQueue().
+    @Nullable
+    public InteractionResult lastInteractionResult;
+    public String lastDispatchStatus = "NOT_SENT";
+    @Nullable
+    public BlockPos lastDispatchedTarget;
+    @Nullable
+    public Direction lastDispatchedSide;
     private boolean actionRequiresWaitModifyLook = false;
     @Nullable
     private BooleanSupplier queueValidity = null;
@@ -59,17 +72,28 @@ public class ActionManager {
     }
 
     public ActionManager sendQueue(LocalPlayer player) {
+        lastInteractionResult = null;
+        lastDispatchedTarget = target == null ? null : target.immutable();
+        lastDispatchedSide = side;
+        lastDispatchStatus = "START";
         if (target == null || side == null || hitModifier == null) {
+            lastDispatchStatus = "EMPTY_QUEUE";
             clearQueue();
             return this;
         }
         // 发送前重新检查能否交互到
-        if (!PlayerUtils.canInteracted(target)
-                || (queueValidity != null && !queueValidity.getAsBoolean())) {
+        if (!PlayerUtils.canInteracted(target)) {
+            lastDispatchStatus = "OUT_OF_REACH";
             clearQueue();
             return this;
         }
-        if (look != null) {
+        if (queueValidity != null && !queueValidity.getAsBoolean()) {
+            lastDispatchStatus = "REJECTED_BY_SELECTION";
+            clearQueue();
+            return this;
+        }
+        boolean bucketUse = player.getMainHandItem().getItem() instanceof BucketItem;
+        if (look != null && !bucketUse) {
             PacketUtils.sendLookPacket(player, look);
         }
 
@@ -78,6 +102,7 @@ public class ActionManager {
                 Direction lookDirection = BlockUtils.orderedByNearest(look.yaw(), look.pitch())[0];
                 if (lookDirection.getAxis().isHorizontal()) {
                     needWaitModifyLook = true;
+                    lastDispatchStatus = "WAITING_FOR_LOOK";
                     return this;
                 }
             }
@@ -102,6 +127,21 @@ public class ActionManager {
         } else {
             hitVec = hitModifier;
         }
+        // BucketItem.use() performs its own POV ray trace. Use the actual
+        // outline-shape face, not the full-cube face, so thin blocks such as
+        // closed trapdoors remain valid ray targets.
+        if (bucketUse) {
+            hitVec = getBucketFaceHitPoint(Reference.MINECRAFT.level, target, side, hitVec);
+        }
+        // Aim the real player view at the same block face represented by the
+        // queued hit instead of relying on the synthetic BlockHitResult.
+        PlayerLook bucketLook = bucketUse
+                ? getLookAt(player.getEyePosition(), hitVec.subtract(
+                        Vec3.atLowerCornerOf(BlockUtils.getVector(side)).scale(0.001)))
+                : null;
+        if (bucketLook != null) {
+            PacketUtils.sendLookPacket(player, bucketLook);
+        }
         boolean wasSneak = player.isShiftKeyDown();
         if (useShift && !wasSneak) {
             setShift(player, true);
@@ -118,19 +158,37 @@ public class ActionManager {
             // local prediction, so align them only for the duration of prediction.
             float previousYaw = player.getYRot();
             float previousPitch = player.getXRot();
-            if (localPrediction && look != null) {
-                player.setYRot(look.yaw());
-                player.setXRot(look.pitch());
+            PlayerLook localLook = bucketUse ? bucketLook : look;
+            boolean alignLocalLook = bucketUse || (localPrediction && localLook != null);
+            if (alignLocalLook && localLook != null) {
+                player.setYRot(localLook.yaw());
+                player.setXRot(localLook.pitch());
             }
             try {
-                gameModeExtension.litematica_printer$useItemOn(
+                lastInteractionResult = gameModeExtension.litematica_printer$useItemOn(
                         localPrediction, InteractionHand.MAIN_HAND, blockHitResult);
+                lastDispatchStatus = localPrediction
+                        ? "LOCAL_PREDICTION"
+                        : "PACKET_QUEUED";
+                // Vanilla's right-click-block flow falls through to useItem()
+                // when useItemOn() returns PASS. BucketItem implements its
+                // placement in use(), not useOn(), so omitting this fallback
+                // makes every water/lava bucket click a no-op.
+                if (bucketUse && InteractionResult.PASS.equals(lastInteractionResult)) {
+                    lastInteractionResult = gameModeExtension.litematica_printer$useItem(
+                            localPrediction, InteractionHand.MAIN_HAND);
+                    lastDispatchStatus = localPrediction
+                            ? "BUCKET_USE_FALLBACK"
+                            : "BUCKET_USE_PACKET";
+                }
             } finally {
-                if (localPrediction && look != null) {
+                if (alignLocalLook) {
                     player.setYRot(previousYaw);
                     player.setXRot(previousPitch);
                 }
             }
+        } else {
+            lastDispatchStatus = "NO_GAME_MODE_EXTENSION";
         }
         if (useShift && !wasSneak) {
             setShift(player, false);
@@ -139,6 +197,37 @@ public class ActionManager {
         }
         clearQueue();
         return this;
+    }
+
+    private static Vec3 getBucketFaceHitPoint(ClientLevel level, BlockPos pos, Direction face, Vec3 fallback) {
+        AABB bounds = BlockUtils.getOutlineShape(level, pos).bounds();
+        if (bounds.maxX - bounds.minX < 1.0E-5
+                || bounds.maxY - bounds.minY < 1.0E-5
+                || bounds.maxZ - bounds.minZ < 1.0E-5) {
+            return fallback;
+        }
+        double x = pos.getX() + (bounds.minX + bounds.maxX) * 0.5;
+        double y = pos.getY() + (bounds.minY + bounds.maxY) * 0.5;
+        double z = pos.getZ() + (bounds.minZ + bounds.maxZ) * 0.5;
+        switch (face) {
+            case DOWN -> y = pos.getY() + bounds.minY;
+            case UP -> y = pos.getY() + bounds.maxY;
+            case NORTH -> z = pos.getZ() + bounds.minZ;
+            case SOUTH -> z = pos.getZ() + bounds.maxZ;
+            case WEST -> x = pos.getX() + bounds.minX;
+            case EAST -> x = pos.getX() + bounds.maxX;
+        }
+        return new Vec3(x, y, z);
+    }
+
+    private static PlayerLook getLookAt(Vec3 eye, Vec3 target) {
+        Vec3 delta = target.subtract(eye);
+        double horizontal = Math.sqrt(delta.x * delta.x + delta.z * delta.z);
+        float yaw = horizontal < 1.0E-4
+                ? 0.0F
+                : (float) Math.toDegrees(Math.atan2(-delta.x, delta.z));
+        float pitch = (float) -Math.toDegrees(Math.atan2(delta.y, horizontal));
+        return new PlayerLook(yaw, pitch);
     }
 
     public void setNeedWaitModifyLookFromAction(boolean needWaitModifyLook) {

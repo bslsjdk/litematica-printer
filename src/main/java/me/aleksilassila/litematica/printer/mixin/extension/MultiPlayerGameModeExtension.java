@@ -12,6 +12,8 @@ import net.minecraft.world.phys.BlockHitResult;
 public interface MultiPlayerGameModeExtension {
     InteractionResult litematica_printer$useItemOn(boolean localPrediction, InteractionHand hand, BlockHitResult blockHit);
 
+    InteractionResult litematica_printer$useItem(boolean localPrediction, InteractionHand hand);
+
     BlockBreakResult litematica_printer$continueDestroyBlock(boolean localPrediction, BlockPos blockPos, Direction direction);
 
     void litematica_printer$startPrediction(PredictiveAction predictiveAction);
