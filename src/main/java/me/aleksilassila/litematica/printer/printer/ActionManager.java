@@ -8,6 +8,7 @@ import me.aleksilassila.litematica.printer.utils.BlockUtils;
 import me.aleksilassila.litematica.printer.utils.PacketUtils;
 import me.aleksilassila.litematica.printer.utils.PlayerUtils;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.world.item.BucketItem;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 
@@ -89,7 +90,8 @@ public class ActionManager {
             clearQueue();
             return this;
         }
-        if (look != null) {
+        boolean bucketUse = player.getMainHandItem().getItem() instanceof BucketItem;
+        if (look != null && !bucketUse) {
             PacketUtils.sendLookPacket(player, look);
         }
 
@@ -123,6 +125,16 @@ public class ActionManager {
         } else {
             hitVec = hitModifier;
         }
+        // BucketItem.use() performs its own POV ray trace. Aim the real player
+        // view at the same block face represented by the queued hit instead of
+        // relying on the synthetic BlockHitResult passed to useItemOn().
+        PlayerLook bucketLook = bucketUse
+                ? getLookAt(player.getEyePosition(), hitVec.subtract(
+                        Vec3.atLowerCornerOf(BlockUtils.getVector(side)).scale(0.001)))
+                : null;
+        if (bucketLook != null) {
+            PacketUtils.sendLookPacket(player, bucketLook);
+        }
         boolean wasSneak = player.isShiftKeyDown();
         if (useShift && !wasSneak) {
             setShift(player, true);
@@ -139,9 +151,11 @@ public class ActionManager {
             // local prediction, so align them only for the duration of prediction.
             float previousYaw = player.getYRot();
             float previousPitch = player.getXRot();
-            if (localPrediction && look != null) {
-                player.setYRot(look.yaw());
-                player.setXRot(look.pitch());
+            PlayerLook localLook = bucketUse ? bucketLook : look;
+            boolean alignLocalLook = bucketUse || (localPrediction && localLook != null);
+            if (alignLocalLook && localLook != null) {
+                player.setYRot(localLook.yaw());
+                player.setXRot(localLook.pitch());
             }
             try {
                 lastInteractionResult = gameModeExtension.litematica_printer$useItemOn(
@@ -149,8 +163,17 @@ public class ActionManager {
                 lastDispatchStatus = localPrediction
                         ? "LOCAL_PREDICTION"
                         : "PACKET_QUEUED";
+                // Vanilla's right-click-block flow falls through to useItem()
+                // when useItemOn() returns PASS. BucketItem implements its
+                // placement in use(), not useOn(), so omitting this fallback
+                // makes every water/lava bucket click a no-op.
+                if (bucketUse && lastInteractionResult instanceof InteractionResult.Pass) {
+                    lastInteractionResult = Reference.MINECRAFT.gameMode.useItem(
+                            player, InteractionHand.MAIN_HAND);
+                    lastDispatchStatus = "BUCKET_USE_FALLBACK";
+                }
             } finally {
-                if (localPrediction && look != null) {
+                if (alignLocalLook) {
                     player.setYRot(previousYaw);
                     player.setXRot(previousPitch);
                 }
@@ -165,6 +188,16 @@ public class ActionManager {
         }
         clearQueue();
         return this;
+    }
+
+    private static PlayerLook getLookAt(Vec3 eye, Vec3 target) {
+        Vec3 delta = target.subtract(eye);
+        double horizontal = Math.sqrt(delta.x * delta.x + delta.z * delta.z);
+        float yaw = horizontal < 1.0E-4
+                ? 0.0F
+                : (float) Math.toDegrees(Math.atan2(-delta.x, delta.z));
+        float pitch = (float) -Math.toDegrees(Math.atan2(delta.y, horizontal));
+        return new PlayerLook(yaw, pitch);
     }
 
     public void setNeedWaitModifyLookFromAction(boolean needWaitModifyLook) {
